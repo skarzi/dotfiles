@@ -5,6 +5,10 @@ set -eufo pipefail
 
 # defaults.yaml.tmpl hash:
 # {{ include "dot_config/macos-defaults/defaults.yaml.tmpl" | sha256sum }}
+{{- if eq .env "work" }}
+# dock-apps.yaml.age hash:
+# {{ include ".encrypted_data/work/dock-apps.yaml.age" | sha256sum }}
+{{- end }}
 
 if command -v macos-defaults >/dev/null 2>&1; then
   echo "Applying macOS defaults from ~/.config/macos-defaults/defaults.yaml..."
