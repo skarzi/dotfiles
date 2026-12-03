@@ -124,8 +124,8 @@ read_session() {
   session_pid="" session_kind="" session_value="" session_flags=""
   read -r session_pid session_kind session_value session_flags \
     < "${file}" || true
-  if ! [[ ${session_pid} =~ ${state_number_pattern} &&
-    ${session_value} =~ ${state_number_pattern} ]] \
+  if ! [[ ${session_pid} =~ ${state_number_pattern}
+    && ${session_value} =~ ${state_number_pattern} ]] \
     || ! [[ ${session_kind} =~ ${kind_pattern} ]] \
     || [[ "${session_flags}" != "-i" && "${session_flags}" != "-i -d" ]]; then
     return 1
