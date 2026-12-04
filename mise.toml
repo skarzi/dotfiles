@@ -1,5 +1,5 @@
 [tools]
-go           = "1.25.5"
+go           = "latest"
 rust         = "stable"
 uv           = "latest"
 node         = "22.21.1"
