@@ -2,7 +2,7 @@
 go           = "latest"
 rust         = "stable"
 uv           = "latest"
-node         = "22.21.1"
+node         = "lts"
 # Linters and formatters.
 actionlint   = "latest"
 checkmake    = "latest"
