@@ -6,7 +6,7 @@ python.uv_venv_auto                 = "create|source"
 
 [tools]
 bun    = "1.4.3"
-go     = "1.25.5"
+go     = "latest"
 node   = "lts"
 python = "3.13.11"
 rust   = "stable"
