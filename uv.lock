@@ -17,7 +17,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tmuxp", specifier = "==1.82.0" }]
+requires-dist = [{ name = "tmuxp", specifier = "==1.84.0" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -27,11 +27,11 @@ dev = [
 
 [[package]]
 name = "libtmux"
-version = "0.68.0"
+version = "0.70.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d9/87/2f05a4cd7f89d4951db975be2c627ccc8ac2d0fe1a4b0ac819c49450fe66/libtmux-0.68.0.tar.gz", hash = "sha256:730bff45c4dcfb4d2094a863d28d88aca81d6d8de6c1f47a79f0ed6a2a18be4a", size = 717849, upload-time = "2026-11-25T01:20:41.288Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/51/f1/a44043193fd4c212858cdca04b8e628ce557726bf81f04fdc9765d4c2ac7/libtmux-0.70.0.tar.gz", hash = "sha256:1496d6253aea98321a99b5e414f378154967a570ffd1f5dc9f1effaa01f782c3", size = 1491548, upload-time = "2026-11-28T23:17:25.409Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c8/c6/640b4241be4c955abb44da700d15773ead95a181e8533b03040a17447d1e/libtmux-0.68.0-py3-none-any.whl", hash = "sha256:348f6de3f681a22f0d702a1f669c474428b2f3e440a75cae772cde86fb08b9b9", size = 162976, upload-time = "2026-11-25T01:20:38.768Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/f6/9273ce6bba65485ad2c6d95eb287798913b463cfddd6c7737a01fb7587f6/libtmux-0.70.0-py3-none-any.whl", hash = "sha256:9fcdccc64bb354ca6e243e942484b58f4f950b4a14ff4a324ae2dc4005afe1b2", size = 188971, upload-time = "2026-11-28T23:17:23.977Z" },
 ]
 
 [[package]]
@@ -91,15 +91,15 @@ wheels = [
 
 [[package]]
 name = "tmuxp"
-version = "1.82.0"
+version = "1.84.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "libtmux" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/98/de/27a37af2541bc544beaa03cc04ff99d572b768a7d25e08b9cbbe443bf2d3/tmuxp-1.82.0.tar.gz", hash = "sha256:c8b1d88942b27ccab222ed169e494cf2fd4001b4a6b35028e1ba30aa80a9c27a", size = 1165641, upload-time = "2026-11-25T03:06:57.797Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fd/ab/f1738d5e2cb4731692071b77403375b8c692bb050c3b69bfdc103b86669f/tmuxp-1.84.0.tar.gz", hash = "sha256:eae5eb933e109d829f9f07a6eba10dba3a17e6387da3fe5dce329b5a5b021e83", size = 1168758, upload-time = "2026-11-29T01:36:38.311Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/83/f7/a359df5ef8be028450526ec75a0ac3538d9aa8a927d83a75de697e99cd31/tmuxp-1.82.0-py3-none-any.whl", hash = "sha256:8989a15997a6082f44235fdbd9445912b61689e4c7a7c23f1eec7b21f5d32118", size = 111316, upload-time = "2026-11-25T03:06:56.202Z" },
+    { url = "https://files.pythonhosted.org/packages/76/e7/02f3e5ce3051aa4bdec5d924054370ab60265eb1bc1bbce3e5a861a98196/tmuxp-1.84.0-py3-none-any.whl", hash = "sha256:161b40bcc8eb33bfaa5927e82c681b7f7f8a655dfc12c0ed38e2140eba3ddbe7", size = 111310, upload-time = "2026-11-29T01:36:36.856Z" },
 ]
 
 [[package]]
