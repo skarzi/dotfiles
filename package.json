@@ -2,7 +2,7 @@
   "type": "module",
   "dependencies": {
     "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.3",
+    "@commitlint/config-conventional": "^21.3.0",
     "markdownlint-cli2": "^0.24.2"
   },
   "scripts": {
