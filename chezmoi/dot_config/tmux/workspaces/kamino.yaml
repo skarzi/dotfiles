@@ -1,6 +1,7 @@
 ---
 session_name: kamino
 start_directory: "${HOME}/dev/kamino"
+x-should-auto-load: true
 shell_command_before:
   shell_command:
     - cmd: clear
