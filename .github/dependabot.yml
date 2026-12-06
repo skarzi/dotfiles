@@ -25,6 +25,10 @@ updates:
       interval: weekly
       time: "06:45"
     open-pull-requests-limit: 1
+    groups:
+      commitlint:
+        patterns:
+          - "@commitlint/*"
     commit-message:
       prefix: "build(deps): "
       prefix-development: "chore(deps): "
