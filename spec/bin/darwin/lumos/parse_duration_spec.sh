@@ -16,6 +16,9 @@ Describe 'parse_duration'
       "1d" "86400"
       "5d" "432000"
       "999999s" "999999"
+      "1h30m" "5400"
+      "2d 3h 45m" "186300"
+      "1d2h 3m4s" "93784"
     End
 
     It "converts $1 to $2 seconds"
@@ -32,7 +35,12 @@ Describe 'parse_duration'
       "0d"
       "-5m"
       "1.5h"
-      "1h30m"
+      "30m1h"
+      "1h 2h"
+      "1h 0m"
+      "1h garbage"
+      "1h "
+      " 1h"
       "5w"
       "05m"
       ""

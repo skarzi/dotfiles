@@ -29,10 +29,10 @@ Describe 'command_adjust'
 
   It 'subtracts time and keeps the flags'
     spawn_fake_process
-    write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 3600)) -i -d"
+    write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 8100)) -i -d"
     mock_kill
     adjust_and_show_launch_and_state() {
-      command_adjust -15m
+      command_adjust -1h 30m
       caffeinate_log
       cat "$(state_file)"
     }
@@ -40,7 +40,7 @@ Describe 'command_adjust'
     When call adjust_and_show_launch_and_state
 
     The status should be success
-    The line 1 of output should eq 'Lumos adjusted: -15m, 45m 0s remaining (-i -d)'
+    The line 1 of output should eq 'Lumos adjusted: -1h 30m, 45m 0s remaining (-i -d)'
     The line 2 of output should eq '-i -d -t 2700'
     The line 3 of output should match pattern "[0-9]* timed 1791600300 -i -d"
   End
@@ -71,7 +71,7 @@ Describe 'command_adjust'
     When call command_adjust 1d
 
     The status should be success
-    The output should eq 'Lumos adjusted: +1d, 1d 1h remaining (-i)'
+    The output should eq 'Lumos adjusted: +1d, 1d 1h 0m remaining (-i)'
   End
 
   It 'accepts an adjustment that leaves one second'
@@ -192,7 +192,7 @@ Describe 'command_adjust'
       "--5m"
       "+-5m"
       "-1.5h"
-      "-1h30m"
+      "-1h+30m"
       "abc"
       ""
       "-"
@@ -203,16 +203,16 @@ Describe 'command_adjust'
       When call command_adjust "$1"
 
       The status should be failure
-      The stderr should include 'lumos: Adjustment must look like +30m, -15m, 2h or 1d.'
+      The stderr should include "lumos: Adjustment must look like +30m, '-1h 30m' or 2d."
       The stderr should include 'Usage:'
     End
   End
 
-  It 'rejects extra arguments with a count message'
+  It 'rejects a flag after the duration'
     When call command_adjust 1h -d
 
     The status should be failure
-    The stderr should include 'lumos: Adjust takes exactly one duration.'
+    The stderr should include 'lumos: Adjustment must look like'
     The stderr should include 'Usage:'
   End
 End

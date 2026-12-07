@@ -32,20 +32,21 @@ Describe 'load_session'
 
   Describe 'read-only status'
     Parameters:matrix
-      command_status print_short_status
+      "" --short
       dead other foreign garbage badvalue badkind badflags leadzero empty
     End
 
-    It "$1 keeps the '$2' state and kills nothing"
+    It "status $1 keeps the '$2' state and kills nothing"
       mock_kill
       write_stale_state "$2"
       status_and_report_state() {
-        "$1" > /dev/null
+        command_status "$@" > /dev/null || return $?
         report_state_and_kills
       }
 
-      When call status_and_report_state "$1"
+      When call status_and_report_state ${1:+"${1}"}
 
+      The status should be success
       The line 1 of output should eq 'state=present'
       The line 2 of output should eq 'kills=0'
     End

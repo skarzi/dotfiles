@@ -21,9 +21,9 @@ Describe 'command_start'
     The line 3 of output should match pattern "[0-9]* timed 1791601200 -i"
   End
 
-  It 'starts caffeinate with days duration'
+  It 'starts caffeinate for a compound duration with the display flag'
     start_and_show_launch() {
-      command_start 2d
+      command_start 2d --display 3h 45m
       caffeinate_log
       cat "$(state_file)"
     }
@@ -31,9 +31,9 @@ Describe 'command_start'
     When call start_and_show_launch
 
     The status should be success
-    The line 1 of output should eq 'Lumos started: 2d (-i)'
-    The line 2 of output should eq '-i -t 172800'
-    The line 3 of output should match pattern "[0-9]* timed 1791770400 -i"
+    The line 1 of output should eq 'Lumos started: 2d 3h 45m (-i -d)'
+    The line 2 of output should eq '-i -d -t 186300'
+    The line 3 of output should match pattern "[0-9]* timed 1791783900 -i -d"
   End
 
   Describe 'with a display flag'
@@ -60,10 +60,10 @@ Describe 'command_start'
   End
 
   It 'rejects a bad duration'
-    When call command_start 1h30m
+    When call command_start 1h garbage
 
     The status should be failure
-    The stderr should include 'lumos: Duration must look like 30s, 15m, 2h or 1d.'
+    The stderr should include "lumos: Duration must look like 30s, 1h30m or '2d 3h 45m'."
     The stderr should include 'Usage:'
   End
 

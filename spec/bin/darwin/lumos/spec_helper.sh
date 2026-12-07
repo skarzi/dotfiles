@@ -14,6 +14,7 @@ setup_test_environment() {
   fi
 
   export XDG_STATE_HOME="${LUMOS_TEST_DIRECTORY}/state"
+  export TZ=UTC
   export LUMOS_FAKE_PID=""
   export LUMOS_FAKE_NOW=1791597600
   export LUMOS_CAFFEINATE_LOG="${LUMOS_TEST_DIRECTORY}/caffeinate.log"

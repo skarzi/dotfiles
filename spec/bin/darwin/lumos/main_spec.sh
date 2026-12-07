@@ -12,6 +12,7 @@ Describe 'main'
 
       The status should be success
       The line 1 of output should start with 'Usage: lumos'
+      The output should include "'2d 3h 45m'"
     End
 
     Parameters

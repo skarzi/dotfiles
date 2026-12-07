@@ -15,13 +15,16 @@ Describe 'command_status'
 
   Describe 'timed session'
     Parameters
-      172800 "2d 0h"
-      90000 "1d 1h"
-      86400 "1d 0h"
-      5400 "1h 30m"
+      615660 "7d 3h 1m (17.10 05:01)"
+      172800 "2d 0h 0m (12.10 02:00)"
+      90000 "1d 1h 0m (11.10 03:00)"
+      86400 "1d 0h 0m (11.10 02:00)"
+      5400 "1h 30m (03:30)"
       1 "0m 1s"
-      3600 "1h 0m"
-      3599 "59m 59s"
+      3600 "1h 0m (03:00)"
+      3599 "59m 59s (02:59)"
+      1801 "30m 1s (02:30)"
+      1800 "30m 0s"
       1500 "25m 0s"
     End
 
@@ -69,29 +72,46 @@ Describe 'command_status'
       The output should eq ''
     End
 
-    Parameters
-      172800 "2d 0h"
-      90000 "1d 1h"
-      86400 "1d 0h"
-      86399 "23h 59m"
-      7200 "2h 0m"
-      5400 "1h 30m"
-      3600 "1h 0m"
-      3599 "59m"
-      90 "1m"
-      60 "1m"
-      59 "<1m"
-      1 "<1m"
+    Describe 'timed session'
+      Parameters
+        615660 "7d 3h 1m (17.10 05:01)"
+        172800 "2d 0h 0m (12.10 02:00)"
+        90000 "1d 1h 0m (11.10 03:00)"
+        86400 "1d 0h 0m (11.10 02:00)"
+        86399 "23h 59m (11.10 01:59)"
+        7200 "2h 0m (04:00)"
+        5400 "1h 30m (03:30)"
+        3600 "1h 0m (03:00)"
+        3599 "59m (02:59)"
+        1801 "30m (02:30)"
+        1800 "30m"
+        90 "1m"
+        60 "1m"
+        59 "<1m"
+        1 "<1m"
+      End
+
+      It "prints $2 for a timed session of $1 seconds"
+        spawn_fake_process
+        write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + $1)) -i"
+
+        When call command_status --short
+
+        The status should be success
+        The output should eq "$2"
+      End
     End
 
-    It "prints $2 for a timed session of $1 seconds"
+    It 'adds the date when a session crosses midnight in the local time zone'
+      export TZ=Asia/Tokyo
+      export LUMOS_FAKE_NOW=$((LUMOS_FAKE_NOW + 45900))
       spawn_fake_process
-      write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + $1)) -i"
+      write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 2700)) -i"
 
       When call command_status --short
 
       The status should be success
-      The output should eq "$2"
+      The output should eq '45m (11.10 00:30)'
     End
 
     It 'prints w- and the watched PID for a watch session'
@@ -112,7 +132,7 @@ Describe 'command_status'
       The output should eq 'r-4242'
     End
 
-    It 'prints nothing and drops the state of a dead process'
+    It 'prints nothing for a dead process'
       write_stale_state dead
 
       When call command_status --short

@@ -23,9 +23,11 @@ Usage: lumos <command> [options]
   lumos bedtime [duration]                  Dim the lights, stay awake (12h).
   lumos help                                Show this help.
 
-Durations: 30s, 15m, 2h, 1d. `-d` also keeps the display on. `stop` does not
-restore brightness. `run` fails while a session is active. `-i` does not block
-clamshell sleep on battery (`caffeinate -s` needs AC power).
+Durations: 30s, 15m, 1h30m, '2d 3h 45m'. Use each unit at most once in
+d, h, m, s order. Timed status shows the local expiry above 30m remaining.
+`-d` also keeps the display on. `stop` does not restore brightness. `run` fails
+while a session is active. `-i` does not block clamshell sleep on battery
+(`caffeinate -s` needs AC power).
 EOF
 }
 
@@ -45,36 +47,45 @@ state_file() {
   printf '%s\n' "${XDG_STATE_HOME:-${HOME}/.local/state}/lumos/session"
 }
 
-# Prints the seconds in a duration like `30s`, `15m`, `2h` or `1d`; returns
-# `1` if `${1}` is not one.
+# Prints the seconds in `${1}`, a duration like `30s`, `1h30m` or `2d 3h 45m`.
+# Returns 1 for invalid durations.
 parse_duration() {
-  local duration_text="${1:-}" duration_pattern='^[1-9][0-9]{0,5}[smhd]$'
-  local amount="${duration_text%?}"
+  local duration_text="${1:-}" amount='[1-9][0-9]{0,5}' gap='[[:blank:]]*'
+  local days hours minutes seconds
+  local duration_pattern="^(${amount}d)?(${gap}${amount}h)?(${gap}${amount}m)?(${gap}${amount}s)?$"
 
-  if ! [[ ${duration_text} =~ ${duration_pattern} ]]; then
+  if ! [[ ${duration_text} == [1-9]* && ${duration_text} =~ ${duration_pattern} ]]; then
     return 1
   fi
-  case "${duration_text}" in
-    *s) echo "${amount}" ;;
-    *m) echo $((amount * 60)) ;;
-    *h) echo $((amount * 3600)) ;;
-    *d) echo $((amount * 86400)) ;;
-  esac
+  days="${BASH_REMATCH[1]%d}"
+  hours="${BASH_REMATCH[2]%h}"
+  minutes="${BASH_REMATCH[3]%m}"
+  seconds="${BASH_REMATCH[4]%s}"
+  echo $((days * 86400 + hours * 3600 + minutes * 60 + seconds))
   return 0
 }
 
-# Prints seconds `${1}` as `Xd Yh` (1 day or more), `Xh Ym` (1 hour or more) or
-# `Xm Ys`.
+# Prints seconds `${1}` as `Xd Yh Zm`, `Xh Ym` or `Xm Ys`. If `${2}` is
+# `true`, omit seconds and use `<1m` below one minute.
 format_remaining() {
-  local seconds="${1}"
+  local seconds="${1}" short="${2:-false}"
 
   if ((seconds >= 86400)); then
-    echo "$((seconds / 86400))d $((seconds % 86400 / 3600))h"
+    echo "$((seconds / 86400))d $((seconds % 86400 / 3600))h $((seconds % 3600 / 60))m"
   elif ((seconds >= 3600)); then
     echo "$((seconds / 3600))h $((seconds % 3600 / 60))m"
-  else
+  elif [[ "${short}" == false ]]; then
     echo "$((seconds / 60))m $((seconds % 60))s"
+  elif ((seconds >= 60)); then
+    echo "$((seconds / 60))m"
+  else
+    echo "<1m"
   fi
+}
+
+# Formats epoch `${1}` using date format `${2}`.
+format_epoch() {
+  date -j -r "${1}" "${2}" 2> /dev/null || date -d "@${1}" "${2}"
 }
 
 # Sets `display_flags` to `-i` or `-i -d` and `positional_args` to the other
@@ -105,14 +116,14 @@ split_display_flag() {
 CAFFEINATE_PROCESS_NAME="lumos-caffeinate"
 
 # Reads the live session into `session_pid`, `session_kind`, `session_value` and
-# `session_flags` without changing anything. Call only inside `if`: the return
-# status (`0` active, `1` not) is the answer.
+# `session_flags`, with the current epoch in `session_now`. Call only inside
+# `if`: the return status (`0` active, `1` not) is the answer.
 # Not live: no state, malformed state, a dead or foreign process, or an expired
 # timed session (also sets `session_expired` to `true`: the `caffeinate -t`
 # timer pauses in sleep, so it can outlive it). A `bash ...lumos.sh` process is
 # the new `caffeinate` between `fork` and `exec`.
 read_session() {
-  local file now process_command state_number_pattern='^[1-9][0-9]{0,11}$'
+  local file process_command state_number_pattern='^[1-9][0-9]{0,11}$'
   local kind_pattern='^(timed|watch|run)$'
 
   session_expired=false
@@ -137,8 +148,8 @@ read_session() {
     *) return 1 ;;
   esac
 
-  now="$(date +%s)"
-  if [[ "${session_kind}" == "timed" ]] && ((session_value <= now)); then
+  session_now="$(date +%s)"
+  if [[ "${session_kind}" == "timed" ]] && ((session_value <= session_now)); then
     session_expired=true
     return 1
   fi
@@ -265,13 +276,9 @@ command_start() {
   local duration seconds flags now
 
   split_display_flag "$@" || return 1
-  if [[ ${#positional_args[@]} -gt 1 ]]; then
-    report_bad_arguments "Unknown option: ${positional_args[1]}."
-    return 1
-  fi
-  duration="${positional_args[0]:-}"
+  duration="${positional_args[*]:-}"
   if ! seconds="$(parse_duration "${duration}")"; then
-    report_bad_arguments "Duration must look like 30s, 15m, 2h or 1d."
+    report_bad_arguments "Duration must look like 30s, 1h30m or '2d 3h 45m'."
     return 1
   fi
   flags="${display_flags}"
@@ -282,16 +289,12 @@ command_start() {
 }
 
 # Adds or removes time on the active timed session, keeping its flags.
-# `${1}` is a duration with an optional sign: `+30m` or `30m` adds, `-15m`
+# `${@}` is a duration with an optional sign: `+30m` or `30m` adds, `-1h 30m`
 # removes. A zero adjustment (`0m`) is skipped with a notice. A result of zero
 # or less is an error, so a typo cannot end the session.
 command_adjust() {
-  local argument="${1:-}" sign="+" seconds expiry flags remaining
+  local argument="$*" sign="+" seconds expiry flags remaining
 
-  if [[ $# -ne 1 ]]; then
-    report_bad_arguments "Adjust takes exactly one duration."
-    return 1
-  fi
   case "${argument:0:1}" in
     + | -)
       sign="${argument:0:1}"
@@ -305,7 +308,7 @@ command_adjust() {
       ;;
   esac
   if ! seconds="$(parse_duration "${argument}")"; then
-    report_bad_arguments "Adjustment must look like +30m, -15m, 2h or 1d."
+    report_bad_arguments "Adjustment must look like +30m, '-1h 30m' or 2d."
     return 1
   fi
   if ! load_session || [[ "${session_kind}" != "timed" ]]; then
@@ -393,39 +396,20 @@ command_stop() {
   echo "${message}"
 }
 
-# Prints `1d 2h`, `1h 59m`, `12m`, `<1m`, `w-<PID>` or `r-<PID>` for prompts;
-# empty if idle.
-print_short_status() {
-  local remaining
-
-  read_session || return 0
-  remaining=$((session_value - $(date +%s)))
-  if [[ "${session_kind}" != "timed" ]]; then
-    echo "${session_kind:0:1}-${session_value}"
-  elif ((remaining >= 86400)); then
-    echo "$((remaining / 86400))d $((remaining % 86400 / 3600))h"
-  elif ((remaining >= 3600)); then
-    echo "$((remaining / 3600))h $((remaining % 3600 / 60))m"
-  elif ((remaining >= 60)); then
-    echo "$((remaining / 60))m"
-  else
-    echo "<1m"
-  fi
-}
-
 # Shows the session; `--short` prints only the compact form.
 command_status() {
-  local now activity
+  local short=false activity remaining deadline today
 
   if [[ "${1:-}" == "--short" && $# -eq 1 ]]; then
-    print_short_status
-    return 0
+    short=true
   elif [[ $# -gt 0 ]]; then
     report_bad_arguments "The status command takes only the --short option."
     return 1
   fi
   if ! read_session; then
-    if [[ "${session_expired}" == true ]]; then
+    if [[ "${short}" == true ]]; then
+      return 0
+    elif [[ "${session_expired}" == true ]]; then
       echo "Lumos expired, but caffeinate is still running. Run \`lumos stop\`."
     else
       echo "Lumos inactive"
@@ -433,28 +417,43 @@ command_status() {
     return 0
   fi
 
-  now="$(date +%s)"
-  case "${session_kind}" in
-    timed) activity="$(format_remaining $((session_value - now))) remaining" ;;
-    watch) activity="watching PID ${session_value}" ;;
-    run) activity="running a command" ;;
+  case "${session_kind}:${short}" in
+    timed:*)
+      remaining=$((session_value - session_now))
+      activity="$(format_remaining "${remaining}" "${short}")"
+      if ((remaining > 1800)) \
+        && deadline="$(format_epoch "${session_value}" '+%Y %d.%m %H:%M')" \
+        && today="$(format_epoch "${session_now}" '+%Y %d.%m')"; then
+        if [[ "${deadline% *}" == "${today}" ]]; then
+          activity+=" (${deadline##* })"
+        else
+          activity+=" (${deadline#* })"
+        fi
+      fi
+      if [[ "${short}" == false ]]; then
+        activity+=" remaining"
+      fi
+      ;;
+    *:true) activity="${session_kind:0:1}-${session_value}" ;;
+    watch:*) activity="watching PID ${session_value}" ;;
+    run:*) activity="running a command" ;;
   esac
-  echo "Lumos active: ${activity} (PID ${session_pid}, ${session_flags})"
+  if [[ "${short}" == true ]]; then
+    echo "${activity}"
+  else
+    echo "Lumos active: ${activity} (PID ${session_pid}, ${session_flags})"
+  fi
 }
 
-# Stays awake with `-i` for the duration `${1}` (`12h` by default), then dims
+# Stays awake with `-i` for the duration `${@}` (`12h` by default), then dims
 # the lights. The duration is validated first and `launch` runs before the
 # dimming, so a slow dimming script never delays the session and a failed
 # `launch` never dims.
 command_bedtime() {
-  local duration="${1-12h}" seconds now
+  local duration="${*-12h}" seconds now
 
-  if [[ $# -gt 1 ]]; then
-    report_bad_arguments "Bedtime takes at most one duration."
-    return 1
-  fi
   if ! seconds="$(parse_duration "${duration}")"; then
-    report_bad_arguments "Duration must look like 30s, 15m, 2h or 1d."
+    report_bad_arguments "Duration must look like 30s, 1h30m or '2d 3h 45m'."
     return 1
   fi
   now="$(date +%s)"

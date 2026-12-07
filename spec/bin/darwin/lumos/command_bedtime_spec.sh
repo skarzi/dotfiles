@@ -43,6 +43,7 @@ Describe 'command_bedtime'
       8h 28800
       90m 5400
       30s 30
+      "1h 30m" 5400
     End
 
     It "keeps awake for the given $1"
@@ -57,6 +58,16 @@ Describe 'command_bedtime'
     End
   End
 
+  It 'joins separate duration arguments'
+    log_bedtime_start
+
+    When call bedtime_and_show_launch 1h 30m
+
+    The status should be success
+    The line 1 of output should eq 'Bedtime mode on: awake 1h 30m (-i)'
+    The line 2 of output should eq '-i -t 5400'
+  End
+
   Describe 'with a bad duration'
     Parameters
       "0m"
@@ -64,7 +75,7 @@ Describe 'command_bedtime'
       "5w"
       "abc"
       "-5m"
-      "1h30m"
+      "30m1h"
       ""
     End
 
@@ -74,20 +85,20 @@ Describe 'command_bedtime'
       When call bedtime_and_report_state "$1"
 
       The status should be failure
-      The stderr should include 'lumos: Duration must look like 30s, 15m, 2h or 1d.'
+      The stderr should include "lumos: Duration must look like 30s, 1h30m or '2d 3h 45m'."
       The stderr should include 'Usage:'
       The output should not include 'bedtime_start called'
       The output should include 'state=absent'
     End
   End
 
-  It 'rejects two durations before dimming'
+  It 'rejects a repeated unit across arguments before dimming'
     log_bedtime_start
 
     When call bedtime_and_report_state 8h 9h
 
     The status should be failure
-    The stderr should include 'lumos: Bedtime takes at most one duration.'
+    The stderr should include 'lumos: Duration must look like'
     The stderr should include 'Usage:'
     The output should not include 'bedtime_start called'
     The output should include 'state=absent'
