@@ -49,3 +49,9 @@ line before each table and before the closing `</details>` tag.
 - Name boolean variables, parameters, properties, and attributes as
   predicates using the language's casing conventions. Examples include
   `is_ready`, `has_items`, `should_retry`, and `can_write`.
+{{- if eq .env "work" }}
+
+## Work
+
+{{ include ".encrypted_data/work/agents.md.age" | decrypt | trimSuffix "\n" }}
+{{- end }}
