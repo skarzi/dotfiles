@@ -76,6 +76,11 @@
     ad = add
     addp = add --patch
     adp = addp
+    addp-new = "!f() { \
+      git add --intent-to-add -- \"$@\" \
+      && git addp -- \"$@\"; \
+    }; f"
+    adpn = addp-new
     undo = reset --soft HEAD^
     # Reference: https://adamj.eu/tech/2022/10/27/git-how-to-alias-master-as-main/
     alias-branch = "!f() { \
