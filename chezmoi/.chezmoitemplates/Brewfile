@@ -38,9 +38,6 @@ brew "maven"
 ## API development
 cask "bruno"
 
-## Makefile
-brew "checkmake"
-
 ## Build Tools & Libraries
 brew "libffi"
 brew "libtool"
@@ -97,7 +94,6 @@ mas "Amphetamine", id: 937984704
 
 # COMMUNICATION
 cask "signal"
-cask "telegram"
 {{- if eq .env "personal" }}
 cask "zoom"
 {{- end }}
