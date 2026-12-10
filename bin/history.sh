@@ -1,23 +1,17 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
 
-# Shares Bash history between sessions while keeping the commands of the
-# current session at the end of the in-memory list (so they come first when
-# going back with the up arrow).
+# Shares Bash history across sessions while keeping this session's commands last
+# (first on up arrow). Must be sourced by an interactive shell; re-sourcing is a
+# no-op and an empty `${HISTFILE}` disables syncing.
 #
-# This file must be sourced by an interactive shell, not executed: `history`
-# only affects the shell it runs in. It prepends `__hist_sync` to
-# `${PROMPT_COMMAND}` without exporting it, so child shells are unaffected.
-# Sourcing it again in the same shell does nothing. Nothing is done when
-# `${HISTFILE}` is unset or empty, which is how bash disables saving history.
+# Strips `ignoredups`/`erasedups` from `${HISTCONTROL}` (`ignoreboth` becomes
+# `ignorespace`) so repeats still advance `HISTCMD`; `__hist_sync` handles
+# deduplication. Keeps session commands in memory (`__hist_session`) to survive
+# `${TMPDIR}` sweeps.
 #
-# NOTE: Known limits:
-# - A command with a quoted newline is split into two entries right away.
-# - With `HISTCONTROL=erasedups` a retyped duplicate does not grow `HISTCMD`,
-#   so it is not logged as a session command.
-# - With `HISTTIMEFORMAT` set the timestamp lines break the deduplication.
-#
-# Per prompt, `__hist_sync` builds a file made of the global history (without
-# the session commands) followed by the session commands, and reloads it.
+# NOTE: Quoted newlines split into separate entries; `HISTTIMEFORMAT` breaks
+# deduplication.
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   echo "Error: ${0} must be sourced, not executed." >&2
@@ -28,92 +22,143 @@ if declare -F __hist_sync > /dev/null; then
   return 0
 fi
 
-# Session log of every command typed in this shell.
-__hist_log="${TMPDIR:-/tmp}/.bash_session_history.${$}"
+declare -ga __hist_session=()
+__hist_load_file="${TMPDIR:-/tmp}/.bash_session_history.${$}.load"
+# Create load file privately; `__hist_sync` skips syncing if unwritable.
+(umask 077 && : >> "${__hist_load_file}") 2> /dev/null || :
 
-# The files hold the command history, so create them private from the start.
-# If this fails, `__hist_sync` notices that the log is not writable.
-(umask 077 && : >> "${__hist_log}" && : >> "${__hist_log}.load") 2> /dev/null || :
+# Removes `ignoredups` and `erasedups` from `${HISTCONTROL}` (keeps `ignorespace`).
+# Globals:
+#   HISTCONTROL (read-write)
+# Returns:
+#   0 always.
+__hist_normalize_histcontrol() {
+  local padded_histcontrol=":${HISTCONTROL-}:"
+  if [[ -z "${HISTCONTROL-}" ]] || [[ "${padded_histcontrol}" != *":ignoredups:"* && "${padded_histcontrol}" != *":erasedups:"* && "${padded_histcontrol}" != *":ignoreboth:"* ]]; then
+    return 0
+  fi
 
-# Syncs the in-memory history with `${HISTFILE}`. Runs as the first
-# `${PROMPT_COMMAND}` hook and preserves `${?}` for the following ones.
+  local IFS=':'
+  local -a histcontrol_options
+  read -ra histcontrol_options <<< "${HISTCONTROL}"
+
+  local -a kept_options=()
+  local has_ignorespace=false
+  local option
+  for option in "${histcontrol_options[@]}"; do
+    case "${option}" in
+      ignoreboth | ignorespace)
+        if [[ "${has_ignorespace}" == "false" ]]; then
+          kept_options+=("ignorespace")
+          has_ignorespace=true
+        fi
+        ;;
+      ignoredups | erasedups | '') ;;
+      *)
+        kept_options+=("${option}")
+        ;;
+    esac
+  done
+
+  HISTCONTROL="${kept_options[*]}"
+  return 0
+}
+
+# Syncs in-memory history with `${HISTFILE}` and preserves `${?}`.
 # Globals:
 #   HISTCMD (read)
+#   HISTCONTROL (read-write)
 #   HISTFILE (read)
-#   __hist_log (read)
+#   __hist_load_file (read)
 #   __hist_seen (read-write)
+#   __hist_session (read-write)
 # Returns:
-#   The exit status of the last command, as seen on entry.
+#   Exit status seen on entry.
 __hist_sync() {
   local exit_status="${?}"
   local command_text
-  local load_file="${__hist_log}.load"
+  local -a awk_inputs=("-")
 
-  # Without a history file or a writable log there is nothing to do.
+  # Skip when history is disabled or the load file is unwritable.
   if [[ -z "${HISTFILE-}" ]]; then
     return "${exit_status}"
   fi
-  if ! { : >> "${__hist_log}"; } 2> /dev/null; then
+  if [[ ! -e "${__hist_load_file}" ]]; then
+    if ! (umask 077 && : >| "${__hist_load_file}") 2> /dev/null; then
+      return "${exit_status}"
+    fi
+  elif ! { : >> "${__hist_load_file}"; } 2> /dev/null; then
     return "${exit_status}"
   fi
 
-  # The first prompt only records `HISTCMD`, because `${HISTFILE}` is loaded
-  # after the rc files ran. Later, `HISTCMD` grows only for commands that
-  # bash kept, which skips empty lines and `ignoreboth` commands for free.
+  __hist_normalize_histcontrol
+
+  # First prompt only sets `__hist_seen`; later `HISTCMD` grows on kept commands.
   if ((HISTCMD > ${__hist_seen:-HISTCMD})); then
-    # NOTE: `fc -ln -1` returned the wrong entry inside `PROMPT_COMMAND`, so
-    # use `history 1` and strip the entry number and padding.
+    # NOTE: `fc -ln -1` returns the wrong entry in `PROMPT_COMMAND`; strip `history 1`.
     command_text="$(HISTTIMEFORMAT='' history 1)"
     command_text="${command_text#"${command_text%%[![:space:]]*}"}"
-    command_text="${command_text#[0-9]*[[:space:]]}"
-    printf '%s\n' "${command_text#"${command_text%%[![:space:]]*}"}" >> "${__hist_log}"
+    command_text="${command_text#[0-9]*[* ] }"
+    if [[ -n "${command_text}" ]]; then
+      __hist_session+=("${command_text}")
+    fi
   fi
 
   history -a "${HISTFILE}" 2> /dev/null || :
 
-  # Both parts are deduplicated keeping the last occurrence, so a repeated
-  # command ends up closest to the end of the list. In awk, `NR` is the number
-  # of the current line over all input and `FNR` the number within the current
-  # file, so `NR == FNR` is true only while the first pass reads `HISTFILE`.
-  {
-    if [[ -r "${HISTFILE}" ]]; then
-      awk -v session_log_path="${__hist_log}" '
-        BEGIN {
-          while ((getline session_line < session_log_path) > 0) {
-            session_commands[session_line]
-          }
-        }
-        NR == FNR { last_line_number[$0] = FNR; next }
-        last_line_number[$0] == FNR && !($0 in session_commands)
-      ' "${HISTFILE}" "${HISTFILE}"
+  if [[ -r "${HISTFILE}" ]]; then
+    awk_inputs+=(is_global_history=1 "${HISTFILE}")
+  fi
+
+  # Deduplicate global + session (last wins) in one awk pass over `${HISTFILE}`.
+  # NOTE: `history -r` requires a regular file, not a process substitution.
+  if {
+    if ((${#__hist_session[@]} > 0)); then
+      printf '%s\n' "${__hist_session[@]}"
     fi
-    awk '
-      { last_line_number[$0] = NR; lines[NR] = $0 }
-      END {
-        for (position = 1; position <= NR; position++) {
-          if (last_line_number[lines[position]] == position) print lines[position]
+  } | awk -- '
+    !is_global_history {
+      session_commands[++session_command_count] = $0
+      session_last_index[$0] = session_command_count
+      next
+    }
+    {
+      global_commands[++global_command_count] = $0
+      global_last_index[$0] = global_command_count
+    }
+    END {
+      for (command_index = 1; command_index <= global_command_count; command_index++) {
+        command = global_commands[command_index]
+        if (global_last_index[command] == command_index && !(command in session_last_index)) {
+          print command
         }
       }
-    ' "${__hist_log}"
-  } > "${load_file}" 2> /dev/null
+      for (command_index = 1; command_index <= session_command_count; command_index++) {
+        command = session_commands[command_index]
+        if (session_last_index[command] == command_index) {
+          print command
+        }
+      }
+    }
+  ' "${awk_inputs[@]}" >| "${__hist_load_file}" 2> /dev/null; then
+    history -c
+    history -r "${__hist_load_file}"
+  fi
 
-  # NOTE: `history -r` silently loads nothing from a process substitution, it
-  # needs a regular file. The file is kept per session to avoid a `mktemp`
-  # fork on every prompt.
-  history -c
-  history -r "${load_file}"
   __hist_seen="${HISTCMD}"
   return "${exit_status}"
 }
 
-# Removes the files of this session.
+# Removes this session's load file.
 # Globals:
-#   __hist_log (read)
+#   __hist_load_file (read)
+# Returns:
+#   0 always.
 __hist_cleanup() {
-  rm -f "${__hist_log}" "${__hist_log}.load"
+  rm -f "${__hist_load_file}"
   return 0
 }
 
 PROMPT_COMMAND="__hist_sync${PROMPT_COMMAND:+; ${PROMPT_COMMAND}}"
-# NOTE: This replaces any existing `EXIT` trap, the rc files set none.
+# NOTE: Replaces any existing `EXIT` trap.
 trap '__hist_cleanup' EXIT
