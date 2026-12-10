@@ -12,7 +12,8 @@ windows:
           - cmd: clear
           - cmd: nvim resume.tex
             enter: false
-      - shell_command:
+      - suppress_history: false
+        shell_command:
           - cmd: agy
             enter: false
   - window_name: ci
