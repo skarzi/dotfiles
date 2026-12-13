@@ -87,9 +87,9 @@ Follow the agentskills.io guide:
 ## 5. Validation
 
 <!-- TODO(skarzi): introduce skills validation (e.g. skills-ref or
-     equivalent) and wire a `make lint-skills` target. -->
+     equivalent) and wire a `mise run lint:skills` task. -->
 
-- Run markdown lint for docs changed with `make lint-fix-markdown -- <file>`.
+- Run markdown lint for docs changed with `mise run lint:markdown <file>`.
 
 ## 6. Directory Layout
 

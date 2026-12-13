@@ -58,15 +58,17 @@ Local development requires [mise](https://mise.jdx.dev/).
 Install all tools and dependencies:
 
 ```bash
-make install
+mise trust && mise run install
 ```
+
+List all available tasks with `mise tasks`.
 
 ### Linting
 
 All linters run via pre-commit hooks. To run them manually:
 
 ```bash
-make lint-fix
+mise run lint-fix
 ```
 
 To run all pre-commit hooks against all files:
@@ -82,5 +84,5 @@ pre-commit run --all-files
 To run tests for bash scripts:
 
 ```bash
-make test
+mise run test
 ```

@@ -1,3 +1,6 @@
+[settings]
+task.run_auto_install = false
+
 [tools]
 go           = "latest"
 rust         = "stable"
@@ -6,9 +9,107 @@ node         = "lts"
 python       = "3.15"
 # Linters and formatters.
 actionlint   = "latest"
-checkmake    = "latest"
 clang-format = "latest"
 shellcheck   = "latest"
 shellspec    = "latest"
 shfmt        = "latest"
 yq           = "latest"
+
+[task_config]
+shell = "bash -euo pipefail -c"
+
+[tasks.act]
+description = "Run GitHub Actions workflows locally using act."
+raw         = true
+run         = "act"
+
+[tasks.all]
+description = "Install, lint, and test."
+run         = [
+  { task = "install" },
+  { task = "lint-fix" },
+  { task = "test" },
+]
+
+[tasks.clean]
+description = "Clean up the project."
+run         = "rm -rf node_modules/"
+
+[tasks.install]
+description = "Install all dependencies."
+run         = [
+  { task = "install:mise" },
+  { tasks = [
+    "install:node",
+    "install:pre-commit",
+    "install:python",
+    "install:rust",
+  ] },
+]
+
+[tasks."install:mise"]
+description = "Install all mise dependencies."
+run         = "mise install"
+
+[tasks."install:node"]
+description = "Install Node dependencies."
+run         = "npm install"
+
+[tasks."install:pre-commit"]
+description = "Install pre-commit dependency and hook."
+run         = [ "uv tool install pre-commit", "uv tool run pre-commit install" ]
+
+[tasks."install:python"]
+description = "Install Python dependencies."
+run         = "uv sync --locked --dev"
+
+[tasks."install:rust"]
+description = "Install Rust dependencies."
+run         = "cargo install selene stylua"
+
+# TODO(skarzi): Introduce skills validation (e.g. skills-ref or equivalent)
+# and wire a `lint:skills` task into the `lint-fix` aggregate below.
+[tasks.lint-fix]
+alias       = "lint"
+description = "Lint and fix the whole project."
+depends     = [
+  "lint:github-actions",
+  "lint:lua",
+  "lint:markdown",
+  "lint:mise-tasks",
+  "lint:objective-c",
+  "lint:pre-commit-config",
+  "lint:shell",
+  "lint:ssh-config",
+  "lint:toml",
+  "lint:yaml",
+]
+
+[tasks."lint:commit-message"]
+description = "Lint the commit message."
+run         = "npm run lint:commit-message"
+
+[tasks."lint:github-actions"]
+description = "Lint GitHub Actions files."
+run         = "actionlint"
+
+[tasks."lint:mise-tasks"]
+description = "Validate mise task definitions."
+run         = "mise tasks validate"
+
+[tasks."lint:pre-commit-config"]
+description = "Lint the pre-commit config."
+run         = "uv tool run pre-commit validate-config .pre-commit-config.yaml"
+
+[tasks."lint:ssh-config"]
+description = "Lint SSH config."
+run         = "ssh -G -F chezmoi/dot_ssh/config dummy.host > /dev/null"
+
+[tasks."lint:yaml"]
+description = "Lint YAML files."
+run         = "uv run yamllint --format github ."
+
+[tasks.test]
+description = "Run all project tests."
+env         = { SHELL = "/usr/bin/env bash" }
+run         = "shellspec"

@@ -23,7 +23,7 @@ repos:
       - id: lint-commit-message
         name: Lint commit messages
         language: system
-        entry: make lint-commit-message
+        entry: mise run --quiet lint:commit-message
         pass_filenames: false
         always_run: true
         stages:
@@ -34,16 +34,15 @@ repos:
         types:
           - yaml
         pass_filenames: false
-        entry: make lint-yaml
+        entry: mise run --quiet lint:yaml
         stages:
           - pre-commit
-      - id: lint-makefile
-        name: Lint Makefile
+      - id: lint-mise-tasks
+        name: Validate mise tasks
         language: system
-        types:
-          - makefile
-        pass_filenames: true
-        entry: checkmake
+        files: '^(mise\.toml|mise-tasks/)'
+        pass_filenames: false
+        entry: mise run --quiet lint:mise-tasks
         stages:
           - pre-commit
       - id: lint-fix-markdown
@@ -52,7 +51,7 @@ repos:
         types:
           - markdown
         pass_filenames: true
-        entry: make lint-fix-markdown --
+        entry: mise run --quiet lint:markdown
         stages:
           - pre-commit
       - id: actionlint
@@ -62,7 +61,7 @@ repos:
           - yaml
         files: '^\.github/workflows/'
         pass_filenames: true
-        entry: make lint-github-actions --
+        entry: mise run --quiet lint:github-actions
         stages:
           - pre-commit
       - id: lint-fix-shell-scripts
@@ -72,7 +71,7 @@ repos:
           - shell
         exclude: "^(spec/|.vim/bundle/)"
         pass_filenames: true
-        entry: make lint-fix-shell-scripts --
+        entry: mise run --quiet lint:shell
         stages:
           - pre-commit
       - id: lint-fix-lua
@@ -81,7 +80,7 @@ repos:
         types:
           - lua
         pass_filenames: true
-        entry: make lint-fix-lua --
+        entry: mise run --quiet lint:lua
         stages:
           - pre-commit
       - id: lint-fix-objective-c
@@ -90,7 +89,7 @@ repos:
         types:
           - objective-c
         pass_filenames: true
-        entry: make lint-fix-objective-c --
+        entry: mise run --quiet lint:objective-c
         stages:
           - pre-commit
       - id: lint-ssh-config
@@ -98,16 +97,15 @@ repos:
         language: system
         files: '^chezmoi/dot_ssh/config$'
         pass_filenames: false
-        entry: make lint-ssh-config
+        entry: mise run --quiet lint:ssh-config
         stages:
           - pre-commit
-
       - id: lint-fix-toml
         name: Lint and fix TOML files
         language: system
         types:
           - toml
         pass_filenames: true
-        entry: make lint-fix-toml --
+        entry: mise run --quiet lint:toml
         stages:
           - pre-commit

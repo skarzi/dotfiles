@@ -45,6 +45,7 @@ workflows for AI agents working on this `dotfiles` repository.
 - `.github/`: CI workflows and Dependabot config.
 - `git/`: Global git configuration and ignores.
 - `.agents/`: Configuration and guides for AI agents.
+- `mise-tasks/`: Mise file tasks (linting).
 - `chezmoi/dot_agents/skills/`: Canonical agent skills (agentskills.io spec).
   Installed to `~/.agents/skills/` via chezmoi; symlinked into Claude Code.
 
@@ -58,30 +59,30 @@ A task is NOT complete until all checks pass.
 **Recommended Workflow:**
 
 1. Make changes.
-2. Run the appropriate `make` target or `pre-commit` to verify.
+2. Run the appropriate `mise` task or `pre-commit` to verify.
 3. Fix any reported issues.
 4. Repeat until clean.
 
-**Common Targets:**
+**Common Tasks:**
 
 | Goal | Command | Notes |
 | :--- | :--- | :--- |
-| **Run Everything** | `make all` | **Required** Runs all linters and tests |
-| **Run Pre-commit** | `pre-commit run --all-files` | Alternative `make all` |
-| **Run Tests** | `make test` | Runs `shellspec` tests in `spec/` |
-| **Lint/Fix All** | `make lint-fix` | Runs all configured linters |
-| **Lint/Fix Shell** | `make lint-fix-shell-scripts` | Uses `shellcheck` |
-| **Lint/Fix Lua** | `make lint-fix-lua` | Uses `selene` and `stylua` |
-| **Lint/Fix Markdown** | `make lint-fix-markdown` | Uses `markdownlint-cli2` |
-| **Lint/Fix Objective-C** | `make lint-fix-objective-c` | Uses `clang-format` |
-| **Lint YAML** | `make lint-yaml` | Uses `yamllint` |
+| **Run Everything** | `mise run all` | **Required** Runs linters and tests |
+| **Run Pre-commit** | `pre-commit run --all-files` | Alt: `mise run all` |
+| **Run Tests** | `mise run test` | Runs `shellspec` tests in `spec/` |
+| **Lint/Fix All** | `mise run lint-fix` | Runs all linters (alias: `lint`) |
+| **Lint/Fix Shell** | `mise run lint:shell` | Uses `shellcheck` and `shfmt` |
+| **Lint/Fix Lua** | `mise run lint:lua` | Uses `selene` and `stylua` |
+| **Lint/Fix Markdown** | `mise run lint:markdown` | Uses `markdownlint-cli2` |
+| **Lint/Fix Objective-C** | `mise run lint:objective-c` | Uses `clang-format` |
+| **Lint YAML** | `mise run lint:yaml` | Uses `yamllint` |
 
 **Targeting Specific Files:**
-Most lint targets accept arguments to run on specific files to save time:
+Most lint tasks accept arguments to run on specific files to save time:
 
 ```bash
-make lint-fix-markdown -- AGENTS.md
-make lint-fix-shell-scripts -- bin/my_script.sh
+mise run lint:markdown AGENTS.md
+mise run lint:shell bin/my_script.sh
 ```
 
 ### Neovim Migration Rules
@@ -91,7 +92,7 @@ Refer to `nvim/vim-to-neovim-migration-plan.md` for specific architectural decis
 ### Dependency Management
 
 1. Install all local development dependencies listed in [`README.md`](README.md).
-2. Run `make install` to set up the environment.
+2. Run `mise trust && mise run install` to set up the environment.
 
 ## 5. Style & Conventions
 

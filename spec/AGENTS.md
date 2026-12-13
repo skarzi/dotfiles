@@ -1,6 +1,6 @@
 # Tests
 
-ShellSpec tests live in `spec/`. `make test` runs them.
+ShellSpec tests live in `spec/`. `mise run test` runs them.
 
 ## Layout
 
@@ -56,8 +56,7 @@ and use `"${1}"` inside the `It`.
 - Start a spec with `# shellcheck shell=bash`.
 - Include the subject from `${SHELLSPEC_PROJECT_ROOT}`.
 - Do not run `shfmt` on spec files. ShellSpec syntax is not shell syntax, and
-  `shfmt` strips the indentation. `make lint-fix-shell-scripts` already skips
-  `spec/`.
+  `shfmt` strips the indentation. `mise run lint:shell` already skips `spec/`.
 
 ```bash
 It 'offers the display flag after a duration'

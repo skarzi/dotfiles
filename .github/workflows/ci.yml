@@ -21,8 +21,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          make install
+          mise run install
       - name: "Lint and fix"
         run: uv tool run pre-commit run --all-files
       - name: "Test shell scripts"
-        run: make test
+        run: mise run test
