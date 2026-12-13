@@ -20,8 +20,9 @@
    imperative subject of at most 72 characters with no trailing period.
 3. When a body is useful, explain why the change was made and summarize
    notable decisions in a short bullet list. Skip file-by-file recaps.
-4. When co-author attribution is required, use the supplied
-   `Co-Authored-By` trailer at the end of the message.
+4. Always include a `Co-Authored-By` trailer at the end of the message
+   (use the supplied trailer if provided; otherwise use your agent or
+   model name and provider noreply email).
 
 ## Pull Requests
 
