@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 
-# Keeps the Mac awake: a stateful wrapper around `caffeinate` (Bash 3.2 safe).
-# State is one line, `pid kind value flags`, in the file of `state_file`.
+# Keeps the Mac awake: a stateful wrapper around `caffeinate` (Bash 5.3+).
+# State contains `pid kind value flags` on the first line and the owning
+# command on the second line.
+
+if ((BASH_VERSINFO[0] < 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] < 3))); then
+  printf 'lumos: Bash 5.3 or newer is required.\n' >&2
+  exit 1
+fi
 
 # Prints the one-line synopsis to STDOUT.
 usage() {
@@ -25,9 +31,11 @@ Usage: lumos <command> [options]
 
 Durations: 30s, 15m, 1h30m, '2d 3h 45m'. Use each unit at most once in
 d, h, m, s order. Timed status shows the local expiry above 30m remaining.
-`-d` also keeps the display on. `stop` does not restore brightness. `run` fails
-while a session is active. `-i` does not block clamshell sleep on battery
-(`caffeinate -s` needs AC power).
+`-d` also keeps the display on. Bedtime restores saved brightness levels
+that are still dimmed and re-enables automatic brightness if it disabled it.
+If cleanup is interrupted, the next stop or replacement retries it.
+`run` fails while a session is active. `-i` does not block clamshell sleep on
+battery (`caffeinate -s` needs AC power).
 EOF
 }
 
@@ -45,6 +53,11 @@ report_bad_arguments() {
 # Prints the state file path, under `${XDG_STATE_HOME}` or `~/.local/state`.
 state_file() {
   printf '%s\n' "${XDG_STATE_HOME:-${HOME}/.local/state}/lumos/session"
+}
+
+# Prints the bedtime brightness snapshot path.
+bedtime_snapshot_file() {
+  printf '%s.bedtime\n' "$(state_file)"
 }
 
 # Prints the seconds in `${1}`, a duration like `30s`, `1h30m` or `2d 3h 45m`.
@@ -115,63 +128,99 @@ split_display_flag() {
 # The name `caffeinate` runs under (`exec -a`), so only lumos sessions match.
 CAFFEINATE_PROCESS_NAME="lumos-caffeinate"
 
-# Reads the live session into `session_pid`, `session_kind`, `session_value` and
-# `session_flags`, with the current epoch in `session_now`. Call only inside
-# `if`: the return status (`0` active, `1` not) is the answer.
-# Not live: no state, malformed state, a dead or foreign process, or an expired
-# timed session (also sets `session_expired` to `true`: the `caffeinate -t`
-# timer pauses in sleep, so it can outlive it). A `bash ...lumos.sh` process is
-# the new `caffeinate` between `fork` and `exec`.
-read_session() {
-  local file process_command state_number_pattern='^[1-9][0-9]{0,11}$'
-  local kind_pattern='^(timed|watch|run)$'
-
-  session_expired=false
-  file="$(state_file)"
-  if [[ ! -f "${file}" ]]; then
-    return 1
-  fi
-
-  session_pid="" session_kind="" session_value="" session_flags=""
-  read -r session_pid session_kind session_value session_flags \
-    < "${file}" || true
-  if ! [[ ${session_pid} =~ ${state_number_pattern}
-    && ${session_value} =~ ${state_number_pattern} ]] \
-    || ! [[ ${session_kind} =~ ${kind_pattern} ]] \
-    || [[ "${session_flags}" != "-i" && "${session_flags}" != "-i -d" ]]; then
-    return 1
-  fi
-
-  process_command="$(ps -p "${session_pid}" -o command= 2> /dev/null || true)"
-  case "${process_command}" in
-    "${CAFFEINATE_PROCESS_NAME}"\ * | *bash\ *lumos.sh*) ;;
-    *) return 1 ;;
+# Recognizes our assertion, including the Bash process just before exec.
+owns_assertion() {
+  [[ "${1}" != "$$" ]] || return 1
+  case "$(ps -p "${1}" -o command= 2> /dev/null || true)" in
+    "${CAFFEINATE_PROCESS_NAME}"\ * | *bash\ *lumos.sh*) return 0 ;;
   esac
+  return 1
+}
+
+# Reads session fields, end reason and whether the assertion still belongs to
+# Lumos. Returns success for an active session. The caffeinate timer can outlive
+# its wall-clock deadline, and a launching Bash process can precede its exec.
+read_session() {
+  local file stored_command number='[1-9][0-9]{0,11}'
+  local -a record=()
+
+  session_end_reason=exited session_owns_assertion=false session_command=""
+  session_pid="" session_kind="" session_value="" session_flags="" session_generation=""
+  file="$(state_file)"
+  if [[ -L "${file}" || ! -f "${file}" ]]; then
+    return 1
+  fi
+
+  mapfile -t record < "${file}" || return 1
+  ((${#record[@]} == 2)) || return 1
+  read -r session_pid session_kind session_value session_flags <<< "${record[0]}"
+  stored_command="${record[1]}"
+  if ! [[ ${session_pid} =~ ^${number}$ && ${session_value} =~ ^${number}$ && ${session_kind} =~ ^(timed|watch|run)$ ]] \
+    || ! [[ ${stored_command} =~ ^[a-z][a-z0-9_]*$ ]] \
+    || [[ "${stored_command}" == bedtime && "${session_kind}" != timed ]] \
+    || [[ "${session_flags}" != "-i" && "${session_flags}" != "-i -d" ]]; then
+    session_pid=""
+    return 1
+  fi
+  session_command="${stored_command}"
+
+  session_generation="${session_pid} ${session_kind} ${session_value} ${session_flags} ${session_command}"
+  if owns_assertion "${session_pid}"; then session_owns_assertion=true; fi
 
   session_now="$(date +%s)"
   if [[ "${session_kind}" == "timed" ]] && ((session_value <= session_now)); then
-    session_expired=true
+    session_end_reason=expired
     return 1
   fi
+  [[ "${session_owns_assertion}" == true ]] || return 1
+  session_end_reason=replaced
   return 0
 }
 
-# Like `read_session`, but also repairs: removes stale state and terminates an
-# expired session. Call only inside `if`.
-load_session() {
-  local file
+# Invokes the optional hook for validated command ${1} and internal event ${2}.
+# Hooks run under lock and are best effort. A failure is not replayed.
+# End hooks receive the reason, assertion PID, stored value and, for
+# replacement, the successor command. Effects should be idempotent.
+run_session_hook() {
+  local hook="on_${1}_${2}"
+  shift 2
+  if declare -F "${hook}" > /dev/null; then
+    "${hook}" "$@"
+  fi
+}
 
-  if read_session; then
-    return 0
-  fi
-  if [[ "${session_expired}" == true ]]; then
-    kill -TERM "${session_pid}" 2> /dev/null || true
-  fi
-  file="$(state_file)"
-  if [[ -f "${file}" ]]; then
-    rm -f "${file}"
-  fi
+# Atomically publishes the supplied lines to private state file ${1}.
+write_private_state() (
+  local file="${1}"
+  local temp="${file}.$$"
+  shift
+  umask 077
+  set -o noclobber
+  [[ ! -L "${file}" && (! -e "${file}" || -f "${file}") && ! -L "${temp}" && ! -e "${temp}" ]] || return 1
+  exec 3> "${temp}" || return 1
+  if printf '%s\n' "$@" >&3 && mv "${temp}" "${file}"; then return 0; fi
+  rm -f "${temp}"
   return 1
+)
+
+# Signals PID ${1} only if it is still our assertion and is neither this shell
+# nor protected PID ${2}.
+terminate_assertion() {
+  local pid="${1}"
+  [[ -n "${pid}" && "${pid}" != "${BASHPID}" && "${pid}" != "${2}" ]] && owns_assertion "${pid}" || return 1
+  kill -TERM "${pid}" 2> /dev/null || true
+}
+
+# Retires a validated session under lock, then attempts its end hook.
+retire_session() {
+  local reason="${1}" owner="${session_command}" pid="${session_pid}" value="${session_value}"
+  if [[ -n "${pid}" ]]; then
+    if { [[ "${reason}" != exited ]] && terminate_assertion "${pid}" ""; } || ! command kill -0 "${pid}" 2> /dev/null; then
+      rm -f "$(state_file)" || return 1
+    fi
+    run_session_hook "${owner}" end "${reason}" "${pid}" "${value}" || true
+  fi
+  recover_orphaned_bedtime "${reason}" "${owner}" "${pid}" "${value}"
 }
 
 # Starts `caffeinate "$@"` in the background as `${CAFFEINATE_PROCESS_NAME}`,
@@ -179,33 +228,223 @@ load_session() {
 start_caffeinate() {
   (
     trap '' HUP
+    exec 200>&-
     exec -a "${CAFFEINATE_PROCESS_NAME}" caffeinate "$@"
   ) > /dev/null 2>&1 &
 }
 
-# Takes the `mkdir` lock `$(state_file).lock`, so `launch` and `command_stop`
-# run one at a time. Retries `${LUMOS_LOCK_ATTEMPTS:-20}` times 0.1 seconds
-# apart, then steals the lock as stale.
-# NOTE: A holder killed inside the lock (even by Ctrl-C) leaves it stale, so
-# the next call pauses about 2 seconds. Two waiters stealing at once can both
-# enter. `command_adjust` reads outside the lock, so it can still race.
+# Takes a Perl flock with mode ${2} on descriptor ${1}.
+flock_descriptor() {
+  /usr/bin/perl -e '
+    open(my $lock, "<&=" . $ARGV[0]) or exit 1;
+    exit(flock($lock, $ARGV[1]) ? 0 : 1);
+  ' "$@"
+}
+
+# Synchronous setters inherit the session lock, so cleanup cannot overtake
+# a surviving setter after this shell is killed. Detached children close it.
 acquire_lock() {
-  local lock attempt=0 attempts="${LUMOS_LOCK_ATTEMPTS:-20}"
-  lock="$(state_file).lock"
-  [[ ${attempts} =~ ^(0|[1-9][0-9]{0,3})$ ]] || attempts=20
-  while ! mkdir "${lock}" 2> /dev/null; do
-    if ((attempt >= attempts)); then
-      mkdir "${lock}" 2> /dev/null || true
-      return 0
-    fi
-    attempt=$((attempt + 1))
-    sleep 0.1
-  done
+  local file
+  file="$(state_file).flock"
+  exec 200>> "${file}" || return 1
+  flock_descriptor 200 2 && return 0
+  release_lock
+  return 1
 }
 
 # Drops the lock of `acquire_lock`.
 release_lock() {
-  rmdir "$(state_file).lock" 2> /dev/null || true
+  exec 200>&-
+}
+
+# The light tools print decimals in [0, 1]. Keep nonzero levels distinct from off.
+valid_bedtime_level() {
+  [[ "${1}" =~ ^(0|0?\.[0-9]+|1(\.0+)?)$ ]]
+}
+
+read_bedtime_level() {
+  local level
+  level="$("${HOME}/dotfiles/bin/darwin/${1}_light.sh" get)" && valid_bedtime_level "${level}" || return 1
+  printf '%s\n' "${level}"
+}
+
+# Returns 1 for an absent snapshot and 2 for an unreadable or damaged one.
+read_bedtime_snapshot() {
+  local file
+  if file="$(bedtime_snapshot_file)"; then
+    [[ -e "${file}" || -L "${file}" ]] || return 1
+    if [[ ! -L "${file}" && -f "${file}" && -r "${file}" ]] && read_bedtime_snapshot_fields "${file}"; then return 0; fi
+  fi
+  if [[ "${1:-}" != quiet ]]; then
+    print_error "Could not read the bedtime brightness snapshot; brightness was left unchanged."
+  fi
+  return 2
+}
+
+# Parse scratch fields and publish them only after a complete, NUL-free read.
+read_bedtime_snapshot_fields() {
+  local pid deadline auto display keyboard extra checkpoint restored=0
+  local pending="" completed="" torn=false number='[1-9][0-9]{0,11}'
+  local snapshot end_marker=$'\001' reached_end=false
+  # With the session lock held during mutations, capture one complete read.
+  # The final marker preserves the difference between EOF and a newline.
+  snapshot="$(/usr/bin/perl -e '
+    my $snapshot = "";
+    my $length;
+    while ($length = sysread(STDIN, my $chunk, 8192)) {
+      exit 1 if $chunk =~ /[\x00\x01]/;
+      $snapshot .= $chunk;
+    }
+    exit 1 unless defined $length;
+    print $snapshot, chr(1);
+  ' 2> /dev/null < "${1}")" || return 1
+  {
+    read -r pid deadline auto display keyboard extra || return 1
+    [[ ${pid} =~ ^${number}$ && -z "${extra}" ]] || return 1
+    [[ ${deadline} =~ ^${number}$ && ${auto} =~ ^(enabled|disabled|-)$ ]] || return 1
+    [[ "${display}" == - ]] || valid_bedtime_level "${display}" || return 1
+    [[ "${keyboard}" == - ]] || valid_bedtime_level "${keyboard}" || return 1
+    if [[ "${keyboard}" != - ]]; then pending+="1"; fi
+    if [[ "${display}" != - ]]; then pending+="2"; fi
+    if [[ "${auto}" == enabled ]]; then pending+="3"; fi
+    while IFS= read -r checkpoint; do
+      if [[ "${checkpoint}" == *"${end_marker}" ]]; then
+        checkpoint="${checkpoint%"${end_marker}"}"
+        reached_end=true
+        if [[ -z "${checkpoint}" ]]; then break; fi
+        torn=true
+      fi
+      [[ -n "${checkpoint}" ]] || continue
+      [[ "${checkpoint}" =~ ^[123]$ ]] || return 1
+      [[ "${checkpoint}" != "${restored}" ]] || continue
+      [[ "${checkpoint}" == "${pending:0:1}" ]] || return 1
+      restored="${checkpoint}"
+      completed+="${completed:+$'\n'}${checkpoint}"
+      pending="${pending:1}"
+    done
+  } 2> /dev/null <<< "${snapshot}" || return 1
+  [[ "${reached_end}" == true ]] || return 1
+  bedtime_pid="${pid}" bedtime_deadline="${deadline}" bedtime_auto="${auto}"
+  bedtime_display="${display}" bedtime_keyboard="${keyboard}" bedtime_restored="${restored}"
+  bedtime_completed="${completed}" bedtime_torn="${torn}"
+}
+
+brightness_owned_by() {
+  [[ -n "${1}" && "${bedtime_pid} ${bedtime_deadline}" == "${1} ${2}" ]]
+}
+
+# Retries bedtime cleanup when its owner is gone. With cutoff ${5}, only
+# snapshots with a known deadline at or before that time can be recovered.
+recover_orphaned_bedtime() {
+  read_bedtime_snapshot || return 0
+  if [[ -n "${5:-}" && "${bedtime_deadline}" -gt "${5}" ]]; then return 0; fi
+  if [[ "${2}" != bedtime ]] || ! brightness_owned_by "${3}" "${4}"; then
+    if (read_session && [[ "${session_command}" == bedtime ]]); then return 0; fi
+    on_bedtime_end "${1}" "${bedtime_pid}" "${bedtime_deadline}" || true
+  fi
+}
+
+# Publishes a private snapshot before any changes. Transfer preserves the
+# saved readings and can carry over the completed checkpoint prefix.
+write_bedtime_snapshot() {
+  write_private_state "$(bedtime_snapshot_file)" "${1} ${2} ${3} ${4} ${5}" ${6:+"${6}"}
+}
+
+restore_bedtime_level() {
+  local current zero='^(0|0?\.0+)$'
+  if [[ "${2}" =~ ${zero} ]]; then return 0; fi
+  if ! current="$(read_bedtime_level "${1}")"; then
+    print_error "Could not read the ${1} brightness for restoration."
+    return 1
+  fi
+  if [[ "${current}" =~ ${zero} ]] \
+    && ! "${HOME}/dotfiles/bin/darwin/${1}_light.sh" set "${2}"; then
+    print_error "Could not restore the ${1} brightness."
+    return 1
+  fi
+}
+
+# Appending under the session lock keeps the snapshot inode, and thus the
+# retry worker's lock.
+record_bedtime_restoration() {
+  if ! printf '\n%s\n' "${1}" >&202; then
+    print_error "Could not record bedtime brightness restoration."
+    return 1
+  fi
+}
+
+# Restores the owning generation in reverse order under the session lock.
+restore_bedtime_snapshot() (
+  read_bedtime_snapshot && brightness_owned_by "${1}" "${2:-}" || return 0
+  # A live bedtime may have inherited the override before taking ownership.
+  if (read_session && [[ "${session_command}" == bedtime ]]); then return 0; fi
+  local file
+  file="$(bedtime_snapshot_file)"
+  [[ ! -L "${file}" && -f "${file}" ]] && exec 202>> "${file}" || return 1
+  # A lone expected digit was written after its resource was resolved.
+  if [[ "${bedtime_torn}" == true ]] && ! printf '\n' >&202; then
+    print_error "Could not finish the bedtime brightness checkpoint."
+    return 1
+  fi
+  if ((bedtime_restored < 1)) && [[ "${bedtime_keyboard}" != - ]]; then
+    restore_bedtime_level keyboard "${bedtime_keyboard}" && record_bedtime_restoration 1 || return 1
+  fi
+  if ((bedtime_restored < 2)) && [[ "${bedtime_display}" != - ]]; then
+    restore_bedtime_level display "${bedtime_display}" && record_bedtime_restoration 2 || return 1
+  fi
+  if ((bedtime_restored < 3)) && [[ "${bedtime_auto}" == enabled ]]; then
+    if ! "${HOME}/dotfiles/bin/darwin/display_light.sh" auto enable; then
+      print_error "Could not re-enable automatic brightness. Run \`display_light auto enable\`."
+      return 1
+    fi
+    record_bedtime_restoration 3 || return 1
+  fi
+  if ! rm -f "${file}"; then
+    print_error "Could not clear the bedtime brightness snapshot. Run \`lumos stop\`."
+    return 1
+  fi
+)
+
+# Restores the ending generation's override or arranges one retry per marker.
+on_bedtime_end() {
+  local expiry="${3:-}" marker
+  restore_bedtime_snapshot "${2}" "${expiry}" && return 0
+  marker="$(bedtime_snapshot_file)"
+  # Ownership transfer replaces this inode, so each owner gets one retry job.
+  [[ ! -L "${marker}" && -f "${marker}" ]] || return 1
+  exec 201< "${marker}" || return 1
+  if flock_descriptor 201 6; then
+    (
+      trap '' HUP
+      exec 200>&-
+      /usr/bin/logger -t lumos "Could not restore bedtime brightness; Lumos will retry." || true
+      while [[ -f "${marker}" ]] && (exec 201>&- && sleep 30); do
+        (acquire_lock && restore_bedtime_snapshot "${2}" "${expiry}") && exit 0
+      done
+    ) < /dev/null > /dev/null 2>&1 &
+  fi
+  exec 201>&-
+}
+
+# Watches the published generation until expiry, process exit or replacement.
+start_session_end_worker() {
+  local generation="${2} ${3} ${4} ${5:--i} ${1}"
+  declare -F "on_${1}_end" > /dev/null || return 0
+  (
+    trap '' HUP
+    exec 200>&-
+    while :; do
+      while read_session && [[ "${session_generation}" == "${generation}" ]]; do sleep 1; done
+      acquire_lock || exit 0
+      read_session || true
+      [[ "${session_generation}" == "${generation}" ]] || exit 0
+      if [[ "${session_end_reason}" != replaced ]]; then
+        retire_session "${session_end_reason}"
+        exit "$?"
+      fi
+      release_lock
+    done
+  ) < /dev/null > /dev/null 2>&1 &
 }
 
 # Starts a new `caffeinate`, records it, then terminates the previous one, all
@@ -216,13 +455,18 @@ release_lock() {
 #   ${1}: Kind, `timed`, `watch` or `run`.
 #   ${2}: Expiry epoch (`timed`) or watched PID (`watch`, `run`).
 #   ${3}: Flags, `-i` or `-i -d`.
+#   ${4}: Owning command (defaults to `start`, `watch` or `run` by kind).
+#   ${5}: expected previous PID; rejects a raced session change when non-empty.
 # Returns:
 #   `1` if the state cannot be written (the new `caffeinate` is terminated), or
 #   for a `run` while a session is active (nothing is replaced).
 launch() {
   umask 077
-  local new_kind="${1}" new_value="${2}" new_flags="${3}" previous_pid=""
-  local new_pid now file
+  local new_kind="${1}" new_value="${2}" new_flags="${3}"
+  local new_command="${4:-${new_kind/#timed/start}}" previous_pid=""
+  local expected_previous_pid="${5:-}" new_pid now file
+  local old_command old_pid old_value reason job_label job_pid new_job=""
+  [[ "${new_command}" != bedtime || "${new_kind}" == timed ]] || return 1
   now="$(date +%s)"
   file="$(state_file)"
 
@@ -234,14 +478,39 @@ launch() {
     print_error "Cannot create the state directory."
     return 1
   fi
-  acquire_lock
-  if load_session; then
+  if ! acquire_lock; then
+    print_error "Cannot acquire the session lock."
+    return 1
+  fi
+  now="$(date +%s)"
+  if [[ "${new_kind}" == "timed" ]] && ((new_value <= now)); then
+    release_lock
+    print_error "The session would end immediately."
+    return 1
+  fi
+  read_session || true
+  if [[ -f "${file}" && ! -L "${file}" && -z "${session_pid}" ]]; then
+    recover_orphaned_bedtime expired "" "" "" "${now}"
+    release_lock
+    print_error "Cannot write the session state."
+    return 1
+  fi
+  if [[ "${session_end_reason}" == replaced ]]; then
     previous_pid="${session_pid}"
     if [[ "${new_kind}" == "run" ]]; then
       release_lock
       print_error "A session is already active. Run \`lumos stop\` first."
       return 1
     fi
+  fi
+  old_command="${session_command}" old_pid="${session_pid}" old_value="${session_value}" reason="${session_end_reason}"
+  if [[ -n "${expected_previous_pid}" ]]; then
+    if [[ "${previous_pid}" != "${expected_previous_pid}" ]]; then
+      release_lock
+      print_error "The session changed. Retry the command."
+      return 1
+    fi
+    new_command="${old_command}"
   fi
   if [[ "${new_kind}" == "timed" ]]; then
     # shellcheck disable=SC2086  # Flags are intentionally split.
@@ -251,24 +520,81 @@ launch() {
     start_caffeinate ${new_flags} -w "${new_value}"
   fi
   new_pid=$!
-  if ! printf '%s %s %s %s\n' "${new_pid}" "${new_kind}" "${new_value}" \
-    "${new_flags}" > "${file}.$$" || ! mv "${file}.$$" "${file}"; then
-    kill -TERM "${new_pid}" 2> /dev/null || true
+  while read -r job_label job_pid _; do
+    if [[ "${job_pid}" == "${new_pid}" && "${job_label}" =~ ^\[([0-9]+)\] ]]; then
+      new_job="%${BASH_REMATCH[1]}"
+      break
+    fi
+  done <<< "$(jobs -l)"
+  if ! write_private_state "${file}" "${new_pid} ${new_kind} ${new_value} ${new_flags}" "${new_command}"; then
+    if [[ -n "${new_job}" && "$(jobs -pr "${new_job}" 2> /dev/null)" == "${new_pid}" ]]; then
+      kill -TERM "${new_job}" 2> /dev/null || true
+    fi
     release_lock
     print_error "Cannot write the session state."
     return 1
   fi
-  if [[ -n "${previous_pid}" ]]; then
-    kill -TERM "${previous_pid}" 2> /dev/null || true
+  start_session_end_worker "${new_command}" "${new_pid}" "${new_kind}" "${new_value}" "${new_flags}" || true
+  if [[ "${reason}" != exited ]]; then terminate_assertion "${old_pid}" "${new_pid}" || true; fi
+  if [[ -n "${expected_previous_pid}" ]]; then
+    run_session_hook "${new_command}" transfer "${new_pid}" "${new_value}" "${previous_pid}" "${old_value}" || true
+  else
+    if [[ -n "${old_pid}" ]]; then run_session_hook "${old_command}" end "${reason}" "${old_pid}" "${old_value}" "${new_command}" || true; fi
+    run_session_hook "${new_command}" start "${new_pid}" "${new_value}" || true
   fi
+  recover_orphaned_bedtime "${reason}" "${old_command}" "${old_pid}" "${old_value}"
   release_lock
 }
 
-# Dims the display and the keyboard; edit to taste. Failures are ignored so
-# dimming never blocks the session. Restore manually with each `toggle`.
-bedtime_start() {
-  "${HOME}/dotfiles/bin/darwin/display_light.sh" set 0 || :
-  "${HOME}/dotfiles/bin/darwin/keyboard_light.sh" set 0 || :
+# Transfers the original snapshot to a live bedtime. Adjustment keeps any
+# restoration checkpoint. A fresh bedtime prepares to dim the lights again.
+on_bedtime_transfer() {
+  local completed=""
+  read_bedtime_snapshot || return 0
+  [[ -z "${3:-}" ]] || brightness_owned_by "${3}" "${4}" || return 0
+  if [[ -n "${3:-}" ]]; then completed="${bedtime_completed}"; fi
+  if [[ "${bedtime_pid} ${bedtime_deadline}" == "${1} ${2}" && "${bedtime_completed}" == "${completed}" ]]; then return 0; fi
+  (read_session && [[ "${session_command} ${session_pid} ${session_value}" == "bedtime ${1} ${2}" ]]) || return 0
+  if ! write_bedtime_snapshot "${1}" "${2}" "${bedtime_auto}" "${bedtime_display}" "${bedtime_keyboard}" "${completed}"; then
+    print_error "Could not transfer bedtime brightness ownership; it will be restored."
+    return 1
+  fi
+}
+
+# Saves all available readings before changing a preference or level.
+on_bedtime_start() {
+  local display_light="${HOME}/dotfiles/bin/darwin/display_light.sh"
+  if read_bedtime_snapshot; then
+    on_bedtime_transfer "${1}" "${2}" || return 0
+    read_bedtime_snapshot && brightness_owned_by "${1}" "${2}" && ((bedtime_restored == 0)) || return 0
+  else
+    [[ "$?" == 1 ]] || return 0
+    if ! bedtime_auto="$("${display_light}" auto get)" || [[ ! "${bedtime_auto}" =~ ^(enabled|disabled)$ ]]; then
+      print_error "Could not read automatic brightness; it was left unchanged."
+      bedtime_auto=-
+    fi
+    if ! bedtime_display="$(read_bedtime_level display)"; then
+      print_error "Could not read the display brightness; it was left unchanged."
+      bedtime_display=-
+    fi
+    if ! bedtime_keyboard="$(read_bedtime_level keyboard)"; then
+      print_error "Could not read the keyboard brightness; it was left unchanged."
+      bedtime_keyboard=-
+    fi
+    if ! write_bedtime_snapshot "${1}" "${2}" "${bedtime_auto}" "${bedtime_display}" "${bedtime_keyboard}"; then
+      print_error "Could not save the bedtime brightness snapshot; brightness was left unchanged."
+      return 0
+    fi
+  fi
+  if [[ "${bedtime_auto}" == enabled ]] && ! "${display_light}" auto disable; then
+    print_error "Could not confirm automatic brightness was disabled; cleanup will still re-enable it."
+  fi
+  if [[ "${bedtime_display}" != - ]] && ! "${display_light}" set 0; then
+    print_error "Could not dim the display."
+  fi
+  if [[ "${bedtime_keyboard}" != - ]] && ! "${HOME}/dotfiles/bin/darwin/keyboard_light.sh" set 0; then
+    print_error "Could not dim the keyboard."
+  fi
 }
 
 # Starts a timed session (duration, optional `-d|--display`).
@@ -293,7 +619,7 @@ command_start() {
 # removes. A zero adjustment (`0m`) is skipped with a notice. A result of zero
 # or less is an error, so a typo cannot end the session.
 command_adjust() {
-  local argument="$*" sign="+" seconds expiry flags remaining
+  local argument="$*" sign="+" seconds expiry flags remaining expected_pid
 
   case "${argument:0:1}" in
     + | -)
@@ -311,10 +637,11 @@ command_adjust() {
     report_bad_arguments "Adjustment must look like +30m, '-1h 30m' or 2d."
     return 1
   fi
-  if ! load_session || [[ "${session_kind}" != "timed" ]]; then
+  if ! read_session || [[ "${session_kind}" != "timed" ]]; then
     print_error "There is no active timed session to adjust."
     return 1
   fi
+  expected_pid="${session_pid}"
   if [[ "${sign}" == "-" ]]; then
     seconds=$((0 - seconds))
   fi
@@ -326,7 +653,7 @@ command_adjust() {
     return 1
   fi
 
-  launch timed "${expiry}" "${flags}"
+  launch timed "${expiry}" "${flags}" "" "${expected_pid}"
   echo "Lumos adjusted: ${sign}${argument}," \
     "$(format_remaining "${remaining}") remaining (${flags})"
 }
@@ -379,17 +706,25 @@ command_run() {
   command -- "${@}" || return "$?"
 }
 
-# Stops the active session and prints the result. Brightness is untouched.
+# Stops the active session and prints the result.
 command_stop() {
   local file message="Lumos inactive"
 
   file="$(state_file)"
   if [[ -d "${file%/*}" ]]; then
-    acquire_lock
-    if load_session; then
-      kill -TERM "${session_pid}" 2> /dev/null || true
-      rm -f "${file}"
+    if ! acquire_lock; then
+      print_error "Cannot acquire the session lock."
+      return 1
+    fi
+    read_session || true
+    if [[ "${session_end_reason}" == replaced ]]; then
       message="Lumos stopped"
+      session_end_reason=stopped
+    fi
+    if ! retire_session "${session_end_reason}"; then
+      release_lock
+      print_error "Cannot write the session state."
+      return 1
     fi
     release_lock
   fi
@@ -409,7 +744,7 @@ command_status() {
   if ! read_session; then
     if [[ "${short}" == true ]]; then
       return 0
-    elif [[ "${session_expired}" == true ]]; then
+    elif [[ "${session_end_reason}" == expired && "${session_owns_assertion}" == true ]]; then
       echo "Lumos expired, but caffeinate is still running. Run \`lumos stop\`."
     else
       echo "Lumos inactive"
@@ -457,8 +792,7 @@ command_bedtime() {
     return 1
   fi
   now="$(date +%s)"
-  launch timed $((now + seconds)) "-i"
-  bedtime_start
+  launch timed $((now + seconds)) "-i" bedtime
   echo "Bedtime mode on: awake ${duration} (-i)"
 }
 

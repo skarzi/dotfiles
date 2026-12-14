@@ -5,7 +5,7 @@
 # function.
 
 # Per-example setup: isolated state directory, fakes in `${PATH}`, safe
-# `bedtime_start`.
+# `on_bedtime_start`.
 setup_test_environment() {
   LUMOS_TEST_DIRECTORY="${SHELLSPEC_TMPBASE}/lumos_${SHELLSPEC_SPEC_NO}_${SHELLSPEC_EXAMPLE_NO}"
   mkdir -p "${LUMOS_TEST_DIRECTORY}"
@@ -13,13 +13,15 @@ setup_test_environment() {
     LUMOS_ORIGINAL_PATH="${PATH}"
   fi
 
+  LUMOS_ORIGINAL_HOME="${HOME}"
+  export HOME="${LUMOS_TEST_DIRECTORY}/home"
   export XDG_STATE_HOME="${LUMOS_TEST_DIRECTORY}/state"
   export TZ=UTC
   export LUMOS_FAKE_PID=""
   export LUMOS_FAKE_NOW=1791597600
   export LUMOS_CAFFEINATE_LOG="${LUMOS_TEST_DIRECTORY}/caffeinate.log"
   export LUMOS_KILL_LOG="${LUMOS_TEST_DIRECTORY}/kill.log"
-  unset LUMOS_FAKE_COMMAND LUMOS_LOCK_ATTEMPTS
+  unset LUMOS_FAKE_COMMAND LUMOS_FAKE_NOW_FILE LUMOS_FAKE_PREVIOUS_PID
   umask 022
 
   # Fakes are written once per spec file (macOS scans fresh scripts on first
@@ -31,7 +33,8 @@ setup_test_environment() {
   PATH="${LUMOS_FAKE_EXECUTABLES_DIRECTORY}:${LUMOS_ORIGINAL_PATH}"
 
   # Safety net: never dim the real display or keyboard from a spec.
-  bedtime_start() { :; }
+  on_bedtime_start() { :; }
+  start_session_end_worker() { :; }
 }
 
 # Writes the `caffeinate`, `ps` and `date` fakes into
@@ -44,11 +47,11 @@ write_fake_executables() {
 echo "$*" >> "${LUMOS_CAFFEINATE_LOG}"
 exit 0
 FAKE
-  # Only the fake PID is alive; anything else behaves like a dead PID.
+  # Reports the fake assertions that can overlap during replacement.
   cat > "${LUMOS_FAKE_EXECUTABLES_DIRECTORY}/ps" << 'FAKE'
 #!/bin/sh
 if [ "$1" = "-p" ]; then
-  if [ -n "$2" ] && [ "$2" = "${LUMOS_FAKE_PID}" ]; then
+  if [ -n "$2" ] && { [ "$2" = "${LUMOS_FAKE_PID}" ] || [ "$2" = "${LUMOS_FAKE_PREVIOUS_PID:-}" ]; }; then
     if [ "$3" = "-o" ]; then echo "${LUMOS_FAKE_COMMAND:-lumos-caffeinate -i -t 60}"; fi
     exit 0
   fi
@@ -58,7 +61,14 @@ exec /bin/ps "$@"
 FAKE
   cat > "${LUMOS_FAKE_EXECUTABLES_DIRECTORY}/date" << 'FAKE'
 #!/bin/sh
-if [ "$1" = "+%s" ]; then echo "${LUMOS_FAKE_NOW}"; exit 0; fi
+if [ "$1" = "+%s" ]; then
+  if [ -n "${LUMOS_FAKE_NOW_FILE:-}" ] && [ -f "${LUMOS_FAKE_NOW_FILE}" ]; then
+    cat "${LUMOS_FAKE_NOW_FILE}"
+  else
+    echo "${LUMOS_FAKE_NOW}"
+  fi
+  exit 0
+fi
 exec /bin/date "$@"
 FAKE
   chmod +x "${LUMOS_FAKE_EXECUTABLES_DIRECTORY}/caffeinate" "${LUMOS_FAKE_EXECUTABLES_DIRECTORY}/ps" \
@@ -73,8 +83,8 @@ teardown_test_environment() {
     wait "${LUMOS_FAKE_PID}" 2> /dev/null || true
   fi
   unset -f kill
-  unset LUMOS_LOCK_ATTEMPTS
   PATH="${LUMOS_ORIGINAL_PATH}"
+  export HOME="${LUMOS_ORIGINAL_HOME}"
   rm -rf "${LUMOS_TEST_DIRECTORY}"
 }
 
@@ -85,42 +95,91 @@ spawn_fake_process() {
   export LUMOS_FAKE_PID
 }
 
-# Writes the session state file verbatim (`${1}` is the whole content).
+# Uses a short-lived real process so an unmocked end worker sees a live PID.
+use_live_caffeinate() {
+  start_caffeinate() {
+    local ready="${LUMOS_TEST_DIRECTORY}/caffeinate-ready"
+    (
+      exec 200>&-
+      trap 'exit 0' TERM
+      touch "${ready}"
+      for _ in {1..100}; do sleep 0.1; done
+    ) < /dev/null > /dev/null 2>&1 &
+    LUMOS_FAKE_PREVIOUS_PID="${LUMOS_FAKE_PID}"
+    LUMOS_FAKE_PID=$!
+    export LUMOS_FAKE_PREVIOUS_PID
+    export LUMOS_FAKE_PID
+    while [[ ! -e "${ready}" ]]; do sleep 0.01; done
+  }
+}
+
+# Advances the fake clock past a short session and waits for its end worker.
+expire_short_session() {
+  local worker_pid=$!
+  echo $((LUMOS_FAKE_NOW + 2)) > "${LUMOS_FAKE_NOW_FILE}"
+  wait "${worker_pid}"
+  wait "${LUMOS_FAKE_PID}" 2> /dev/null || true
+}
+
+# Writes current session state. Multiline input is preserved for malformed
+# record tests; a valid single-line header gets its command from `${2}` or kind.
 write_session_state() {
+  local content="${1}" command="${2:-}"
   mkdir -p "${XDG_STATE_HOME}/lumos"
-  printf '%s\n' "${1}" > "${XDG_STATE_HOME}/lumos/session"
+  if [[ "${content}" != *$'\n'* ]]; then
+    local pid kind value flags extra
+    read -r pid kind value flags extra <<< "${content}"
+    if [[ "${pid}" =~ ^[1-9][0-9]*$ && "${value}" =~ ^[1-9][0-9]*$ \
+      && "${flags}" == -i && (-z "${extra}" || "${extra}" == -d) ]]; then
+      case "${kind}" in
+        timed) command="${command:-start}" ;;
+        watch | run) command="${command:-${kind}}" ;;
+      esac
+      if [[ -n "${command}" ]]; then content+=$'\n'"${command}"; fi
+    fi
+  fi
+  printf '%s\n' "${content}" > "${XDG_STATE_HOME}/lumos/session"
 }
 
 # Holds the lock, and after 0.3 seconds writes a session state for the fake
 # process and releases the lock, like a parallel `launch` finishing.
 hold_lock_then_write_session() {
-  mkdir -p "${XDG_STATE_HOME}/lumos/session.lock"
+  local ready="${LUMOS_TEST_DIRECTORY}/lock-ready"
+  mkdir -p "${XDG_STATE_HOME}/lumos"
   (
+    acquire_lock
+    touch "${ready}"
     sleep 0.3
-    printf '%s\n' "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 3600)) -i" \
+    printf '%s\n%s\n' "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 3600)) -i" start \
       > "${XDG_STATE_HOME}/lumos/session"
-    rmdir "${XDG_STATE_HOME}/lumos/session.lock"
+    release_lock
   ) > /dev/null 2>&1 &
+  while [[ ! -e "${ready}" ]]; do sleep 0.01; done
 }
 
 # Prints `lock=present|absent` for the lock directory.
 report_lock() {
-  if [[ -e "${XDG_STATE_HOME}/lumos/session.lock" ]]; then
-    echo "lock=present"
-  else
+  if (
+    exec 200>&-
+    /usr/bin/perl -e \
+      'open(my $lock, ">>", $ARGV[0]) or exit 1; exit(flock($lock, 6) ? 0 : 1)' \
+      "$(state_file).flock"
+  ); then
     echo "lock=absent"
+  else
+    echo "lock=present"
   fi
 }
 
-# Replaces `bedtime_start` with a logger that records whether the session
+# Replaces `on_bedtime_start` with a logger that records whether the session
 # state already existed, so a call and its order are observable.
 log_bedtime_start() {
-  bedtime_start() {
+  on_bedtime_start() {
     local order="before launch"
     if [[ -e "${XDG_STATE_HOME}/lumos/session" ]]; then
       order="after launch"
     fi
-    echo "bedtime_start called ${order}" >> "${LUMOS_TEST_DIRECTORY}/bedtime.log"
+    echo "on_bedtime_start called ${order}" >> "${LUMOS_TEST_DIRECTORY}/bedtime.log"
   }
 }
 

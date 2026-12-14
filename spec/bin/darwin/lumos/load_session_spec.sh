@@ -2,18 +2,24 @@
 Include "${SHELLSPEC_PROJECT_ROOT}/bin/darwin/lumos.sh"
 Include "${SHELLSPEC_PROJECT_ROOT}/spec/bin/darwin/lumos/spec_helper.sh"
 
-# `load_session` and `read_session` must only be called inside `if`, so they
-# are exercised through `command_stop` (repairs) and `command_status` (reads).
-Describe 'load_session'
+Describe 'read_session'
   BeforeEach 'setup_test_environment'
   AfterEach 'teardown_test_environment'
 
   Describe 'stale state'
     Parameters
-      dead other foreign garbage badvalue badkind badflags leadzero empty
+      dead absent
+      other present
+      foreign present
+      garbage present
+      badvalue present
+      badkind present
+      badflags present
+      leadzero present
+      empty present
     End
 
-    It "stop cleans the '$1' state without killing anything"
+    It "stop leaves the '$1' state $2 without killing anything"
       mock_kill
       write_stale_state "$1"
       stop_and_report_state() {
@@ -25,7 +31,7 @@ Describe 'load_session'
 
       The status should be success
       The line 1 of output should eq 'Lumos inactive'
-      The line 2 of output should eq 'state=absent'
+      The line 2 of output should eq "state=$2"
       The line 3 of output should eq 'kills=0'
     End
   End
@@ -114,7 +120,7 @@ Describe 'load_session'
     End
   End
 
-  It 'accepts a state without a trailing newline'
+  It 'rejects a state without its command line'
     spawn_fake_process
     mkdir -p "${XDG_STATE_HOME}/lumos"
     printf '%s' "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 600)) -i" \
@@ -122,7 +128,7 @@ Describe 'load_session'
 
     When call command_status
 
-    The output should eq "Lumos active: 10m 0s remaining (PID ${LUMOS_FAKE_PID}, -i)"
+    The output should eq 'Lumos inactive'
   End
 
   Describe 'process before exec'

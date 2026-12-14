@@ -11,7 +11,7 @@ Describe 'command_watch'
     watch_and_show_launch() {
       command_watch "${LUMOS_FAKE_PID}"
       caffeinate_log
-      cat "$(state_file)"
+      head -n 1 "$(state_file)"
     }
 
     When call watch_and_show_launch

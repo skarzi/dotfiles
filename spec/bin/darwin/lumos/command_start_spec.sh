@@ -10,7 +10,7 @@ Describe 'command_start'
     start_and_show_launch() {
       command_start 1h
       caffeinate_log
-      cat "$(state_file)"
+      head -n 1 "$(state_file)"
     }
 
     When call start_and_show_launch
@@ -25,7 +25,7 @@ Describe 'command_start'
     start_and_show_launch() {
       command_start 2d --display 3h 45m
       caffeinate_log
-      cat "$(state_file)"
+      head -n 1 "$(state_file)"
     }
 
     When call start_and_show_launch
@@ -48,7 +48,7 @@ Describe 'command_start'
       start_with_flag_and_show_launch() {
         command_start "$1" "$2"
         caffeinate_log
-        cat "$(state_file)"
+        head -n 1 "$(state_file)"
       }
 
       When call start_with_flag_and_show_launch "$1" "$2"

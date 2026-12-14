@@ -39,7 +39,8 @@ Describe 'command_run'
     When call run_and_show_state
 
     The status should be success
-    The output should match pattern "[1-9]* run $$ -i"
+    The line 1 of output should match pattern "[1-9]* run $$ -i"
+    The line 2 of output should eq 'run'
   End
 
   It 'starts caffeinate watching the PID of lumos'
@@ -56,7 +57,7 @@ Describe 'command_run'
   It 'adds the display flag only before --'
     run_with_display_and_show_state_and_log() {
       command_run -d -- ls -d /
-      cut -d ' ' -f 2- "$(state_file)"
+      head -n 1 "$(state_file)" | cut -d ' ' -f 2-
       caffeinate_log
     }
 
@@ -92,7 +93,7 @@ Describe 'command_run'
       sleep 0.2
       touch "${LUMOS_CAFFEINATE_LOG}"
       wc -l < "${LUMOS_CAFFEINATE_LOG}" | tr -d ' '
-      cat "$(state_file)"
+      head -n 1 "$(state_file)"
       report_state_and_kills
     }
     run_against_active_session() {
@@ -116,7 +117,7 @@ Describe 'command_run'
     write_stale_state dead
     run_and_show_state() {
       command_run -- true
-      cut -d ' ' -f 2 "$(state_file)"
+      head -n 1 "$(state_file)" | cut -d ' ' -f 2
     }
 
     When call run_and_show_state

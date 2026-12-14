@@ -25,7 +25,7 @@ Describe 'command_bedtime'
     return "${status}"
   }
 
-  It 'keeps awake for 12h without the display flag, then calls bedtime_start'
+  It 'keeps awake for 12h without the display flag, then calls on_bedtime_start'
     log_bedtime_start
 
     When call bedtime_and_show_launch
@@ -33,8 +33,21 @@ Describe 'command_bedtime'
     The status should be success
     The line 1 of output should eq 'Bedtime mode on: awake 12h (-i)'
     The line 2 of output should eq '-i -t 43200'
-    The line 3 of output should eq 'bedtime_start called after launch'
+    The line 3 of output should eq 'on_bedtime_start called after launch'
     The line 4 of output should match pattern '[0-9]* timed 1791640800 -i'
+    The line 5 of output should eq 'bedtime'
+  End
+
+  It 'prepares bedtime while the launch lock is held'
+    on_bedtime_start() {
+      report_lock
+    }
+
+    When call command_bedtime 1h
+
+    The status should be success
+    The line 1 of output should eq 'lock=present'
+    The line 2 of output should eq 'Bedtime mode on: awake 1h (-i)'
   End
 
   Describe 'with a duration'
@@ -54,7 +67,7 @@ Describe 'command_bedtime'
       The status should be success
       The line 1 of output should eq "Bedtime mode on: awake $1 (-i)"
       The line 2 of output should eq "-i -t $2"
-      The line 3 of output should eq 'bedtime_start called after launch'
+      The line 3 of output should eq 'on_bedtime_start called after launch'
     End
   End
 
@@ -87,7 +100,7 @@ Describe 'command_bedtime'
       The status should be failure
       The stderr should include "lumos: Duration must look like 30s, 1h30m or '2d 3h 45m'."
       The stderr should include 'Usage:'
-      The output should not include 'bedtime_start called'
+      The output should not include 'on_bedtime_start called'
       The output should include 'state=absent'
     End
   End
@@ -100,7 +113,7 @@ Describe 'command_bedtime'
     The status should be failure
     The stderr should include 'lumos: Duration must look like'
     The stderr should include 'Usage:'
-    The output should not include 'bedtime_start called'
+    The output should not include 'on_bedtime_start called'
     The output should include 'state=absent'
   End
 
@@ -124,8 +137,18 @@ Describe 'command_bedtime'
 #!/bin/sh
 state=absent
 if [ -e "${XDG_STATE_HOME}/lumos/session" ]; then state=present; fi
-echo "$(basename "$0") $* state=${state}" >> "${LUMOS_TEST_DIRECTORY}/dimming.log"
-exit 7
+case "$1" in
+  auto | get)
+    echo "$(basename "$0") $* state=${state}" >> "${LUMOS_TEST_DIRECTORY}/dimming.log"
+    if [ "$1" = auto ]; then echo disabled; else echo 0.5000; fi
+    ;;
+  set)
+    snapshot=absent
+    if [ -f "${XDG_STATE_HOME}/lumos/session.bedtime" ]; then snapshot=present; fi
+    echo "$(basename "$0") $* state=${state} snapshot=${snapshot}" >> "${LUMOS_TEST_DIRECTORY}/dimming.log"
+    exit 7
+    ;;
+esac
 FAKE
       chmod +x "${LUMOS_TEST_DIRECTORY}/home/dotfiles/bin/darwin/${dimmer}"
     done
@@ -137,8 +160,12 @@ FAKE
 
     The status should be success
     The output should include 'Bedtime mode on: awake 1h (-i)'
-    The path "${XDG_STATE_HOME}/lumos/session" should be file
-    The contents of file "${LUMOS_TEST_DIRECTORY}/dimming.log" should eq "display_light.sh set 0 state=present
-keyboard_light.sh set 0 state=present"
+    The stderr should include 'lumos: Could not dim the display.'
+    The stderr should include 'lumos: Could not dim the keyboard.'
+    The contents of file "${LUMOS_TEST_DIRECTORY}/dimming.log" should include "display_light.sh auto get state=present
+display_light.sh get state=present
+keyboard_light.sh get state=present
+display_light.sh set 0 state=present snapshot=present
+keyboard_light.sh set 0 state=present snapshot=present"
   End
 End

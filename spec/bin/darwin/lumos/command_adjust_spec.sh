@@ -14,7 +14,7 @@ Describe 'command_adjust'
       command_adjust 30m
       caffeinate_log
       kill_log
-      cat "$(state_file)"
+      head -n 1 "$(state_file)"
     }
 
     When call adjust_and_show_launch_kill_and_state
@@ -34,7 +34,7 @@ Describe 'command_adjust'
     adjust_and_show_launch_and_state() {
       command_adjust -1h 30m
       caffeinate_log
-      cat "$(state_file)"
+      head -n 1 "$(state_file)"
     }
 
     When call adjust_and_show_launch_and_state
@@ -43,6 +43,26 @@ Describe 'command_adjust'
     The line 1 of output should eq 'Lumos adjusted: -1h 30m, 45m 0s remaining (-i -d)'
     The line 2 of output should eq '-i -d -t 2700'
     The line 3 of output should match pattern "[0-9]* timed 1791600300 -i -d"
+  End
+
+  It 'transfers the original command and skips its start hook'
+    spawn_fake_process
+    write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 3600)) -i"$'\n'start
+    mock_kill
+    on_start_start() { echo 'start hook'; }
+    on_start_transfer() { echo "transfer:$*"; }
+    adjust_and_show_owner() {
+      command_adjust 30m
+      tail -n 1 "$(state_file)"
+    }
+
+    When call adjust_and_show_owner
+
+    The status should be success
+    The line 1 of output should match pattern "transfer:[0-9]* 1791603000 ${LUMOS_FAKE_PID} 1791601200"
+    The line 2 of output should eq 'Lumos adjusted: +30m, 1h 30m remaining (-i)'
+    The line 3 of output should eq 'start'
+    The output should not include 'start hook'
   End
 
   Describe 'adding time'
@@ -98,7 +118,7 @@ Describe 'command_adjust'
       adjust_and_show_state_launches_and_kills() {
         local status=0
         command_adjust "$1" || status=$?
-        cat "$(state_file)"
+        head -n 1 "$(state_file)"
         cat "${LUMOS_CAFFEINATE_LOG}" 2> /dev/null || true
         kill_log
         return "${status}"
@@ -131,7 +151,7 @@ Describe 'command_adjust'
       mock_kill
       adjust_and_show_state_launches_and_kills() {
         command_adjust "$1"
-        cat "$(state_file)"
+        head -n 1 "$(state_file)"
         cat "${LUMOS_CAFFEINATE_LOG}" 2> /dev/null || true
         kill_log
       }
@@ -157,6 +177,25 @@ Describe 'command_adjust'
 
     The status should be failure
     The stderr should eq 'lumos: There is no active timed session to adjust.'
+  End
+
+  It 'does not delete a session published while checking inactive state'
+    read_session() {
+      write_session_state "999 timed $((LUMOS_FAKE_NOW + 3600)) -i"
+      return 1
+    }
+    adjust_inactive_and_show_state() {
+      local status=0
+      command_adjust 30m || status=$?
+      head -n 1 "$(state_file)"
+      return "${status}"
+    }
+
+    When call adjust_inactive_and_show_state
+
+    The status should be failure
+    The stderr should eq 'lumos: There is no active timed session to adjust.'
+    The output should eq "999 timed $((LUMOS_FAKE_NOW + 3600)) -i"
   End
 
   Describe 'session that is not timed'
