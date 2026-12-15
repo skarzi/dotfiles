@@ -519,4 +519,27 @@ Describe 'launch'
     The lines of output should eq 1
     The output should eq "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 600)) -i"
   End
+
+  It 'rejects an adjustment whose matching predecessor has expired'
+    spawn_fake_process
+    old_record="${LUMOS_FAKE_PID} timed ${LUMOS_FAKE_NOW} -i"$'\n'start
+    write_session_state "${old_record}"
+    mock_kill
+    on_start_transfer() { echo 'unexpected transfer hook'; }
+    adjust_expired_session_and_report_lock() {
+      local status=0
+      launch timed "$((LUMOS_FAKE_NOW + 60))" -i "" "${LUMOS_FAKE_PID}" || status="${?}"
+      report_lock
+      return "${status}"
+    }
+
+    When call adjust_expired_session_and_report_lock
+
+    The status should eq 1
+    The stderr should eq 'lumos: The session changed. Retry the command.'
+    The output should eq 'lock=absent'
+    The contents of file "$(state_file)" should eq "${old_record}"
+    The path "${LUMOS_CAFFEINATE_LOG}" should not be exist
+    The path "${LUMOS_KILL_LOG}" should not be exist
+  End
 End
