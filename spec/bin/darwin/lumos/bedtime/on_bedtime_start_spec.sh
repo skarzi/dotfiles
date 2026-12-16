@@ -63,15 +63,61 @@ Describe 'on_bedtime_start'
 
   It 'retries disabling automatic brightness on a repeated bedtime'
     export BEDTIME_REJECT_AUTO_DISABLE=true
-    on_bedtime_start 123 $((LUMOS_FAKE_NOW + 3600)) 2> /dev/null
+    spawn_fake_process
+    write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 3600)) -i" bedtime
+    on_bedtime_start "${LUMOS_FAKE_PID}" $((LUMOS_FAKE_NOW + 3600)) 2> /dev/null
     unset BEDTIME_REJECT_AUTO_DISABLE
+    : > "${BEDTIME_LIGHT_LOG}"
 
-    When call bedtime_and_report
+    When call bedtime_and_report "${LUMOS_FAKE_PID}"
 
     The status should be success
     The output should include 'display:auto disable'
     The contents of file "${BEDTIME_AUTO_STATE}" should eq disabled
-    The contents of file "$(bedtime_snapshot_file)" should eq "123 $((LUMOS_FAKE_NOW + 3600)) enabled 0.6250 0.3750 enabled 42"
+    The contents of file "$(bedtime_snapshot_file)" should eq "${LUMOS_FAKE_PID} $((LUMOS_FAKE_NOW + 3600)) enabled 0.6250 0.3750 enabled 42"
+  End
+
+  It 'adopts a single snapshot read before dimming for the successor'
+    spawn_fake_process
+    deadline=$((LUMOS_FAKE_NOW + 3600))
+    write_session_state "${LUMOS_FAKE_PID} timed ${deadline} -i" bedtime
+    write_bedtime_snapshot 123 456 enabled 0.6250 0.3750 enabled 42
+    fields_definition="$(declare -f read_bedtime_snapshot_fields)"
+    eval "read_original_fields${fields_definition#read_bedtime_snapshot_fields}"
+    read_bedtime_snapshot_fields() {
+      echo 'read snapshot'
+      read_original_fields "${@}"
+    }
+
+    When call bedtime_and_report "${LUMOS_FAKE_PID}"
+
+    The status should be success
+    The line 1 of output should eq 'read snapshot'
+    The line 2 of output should eq 'display:auto disable'
+    The line 3 of output should eq 'display:set 0'
+    The line 4 of output should eq 'keyboard:bedtime set 42 0'
+    The line 5 of output should eq "owner=${LUMOS_FAKE_PID} ${deadline} enabled 0.6250 0.3750 enabled 42"
+  End
+
+  It 'leaves the previous snapshot and lights untouched when adoption cannot publish'
+    spawn_fake_process
+    deadline=$((LUMOS_FAKE_NOW + 3600))
+    write_session_state "${LUMOS_FAKE_PID} timed ${deadline} -i" bedtime
+    write_bedtime_snapshot 123 456 enabled 0.6250 0.3750 enabled 42 $'2\n3'
+    snapshot="$(bedtime_snapshot_file)"
+    backup="${LUMOS_TEST_DIRECTORY}/original-snapshot"
+    cp "${snapshot}" "${backup}"
+    touch "${snapshot}.${$}"
+    repeat_with_failed_publication() {
+      on_bedtime_start "${LUMOS_FAKE_PID}" "${deadline}"
+      cmp -s "${backup}" "${snapshot}"
+    }
+
+    When run strict repeat_with_failed_publication
+
+    The status should be success
+    The stderr should eq 'lumos: Could not transfer bedtime brightness ownership; it will be restored.'
+    The path "${BEDTIME_LIGHT_LOG}" should not be exist
   End
 
   It 'reports display and keyboard dimming failures without failing bedtime'
@@ -119,9 +165,11 @@ Describe 'on_bedtime_start'
 
     It 'warns once and dims only the display even when bedtime repeats'
       export "$1"
+      spawn_fake_process
+      write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 3600)) -i" bedtime
       repeat_without_keyboard() {
-        bedtime_and_report
-        on_bedtime_start 123 "$((LUMOS_FAKE_NOW + 3600))"
+        bedtime_and_report "${LUMOS_FAKE_PID}"
+        on_bedtime_start "${LUMOS_FAKE_PID}" "$((LUMOS_FAKE_NOW + 3600))"
       }
 
       When call repeat_without_keyboard
@@ -130,7 +178,7 @@ Describe 'on_bedtime_start'
       The stderr should eq 'lumos: Could not save restorable keyboard brightness settings; the keyboard was left unchanged.'
       The output should not include 'keyboard:bedtime set'
       The output should include 'display:set 0'
-      The output should include "owner=123 $((LUMOS_FAKE_NOW + 3600)) enabled 0.6250 - - -"
+      The output should include "owner=${LUMOS_FAKE_PID} $((LUMOS_FAKE_NOW + 3600)) enabled 0.6250 - - -"
       The contents of file "${BEDTIME_KEYBOARD_LEVEL}" should eq 0.3750
       The contents of file "${BEDTIME_KEYBOARD_AUTO}" should eq enabled
     End

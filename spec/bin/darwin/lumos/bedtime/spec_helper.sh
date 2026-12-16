@@ -50,6 +50,7 @@ if [ "${3:-${keyboard_id}}" != "${keyboard_id}" ]; then exit 1; fi
 case "$2" in
 get)
   if [ "${BEDTIME_FAIL_KEYBOARD_GET:-false}" = true ]; then exit 1; fi
+  if [ -f "${BEDTIME_FAIL_KEYBOARD_GET_FILE:-}" ]; then exit 1; fi
   if [ "${BEDTIME_FAIL_KEYBOARD_AUTO_GET:-false}" = true ]; then
     echo 'keyboard_light: keyboard automatic brightness cannot be restored' >&2
     exit 1
@@ -57,6 +58,10 @@ get)
   printf '%s %s %s\n' "$(cat "${BEDTIME_KEYBOARD_LEVEL}")" "$(cat "${BEDTIME_KEYBOARD_AUTO}")" "${keyboard_id}"
   ;;
 set)
+  if [ "$4" = 0 ] && [ -f "${BEDTIME_HOLD_KEYBOARD_SET_FILE:-}" ]; then
+    touch "${BEDTIME_HOLD_KEYBOARD_SET_FILE}.ready"
+    while [ -f "${BEDTIME_HOLD_KEYBOARD_SET_FILE}" ]; do /bin/sleep 0.02; done
+  fi
   echo disabled > "${BEDTIME_KEYBOARD_AUTO}"
   if [ "${BEDTIME_FAIL_KEYBOARD:-false}" = true ]; then
     echo 'keyboard_light: CoreBrightness refused the change' >&2
@@ -85,14 +90,15 @@ teardown_bedtime_start_test() {
   unset BEDTIME_FAIL_AUTO_GET BEDTIME_FAIL_AUTO_DISABLE \
     BEDTIME_FAIL_AUTO_ENABLE BEDTIME_FAIL_AUTO_ENABLE_FILE BEDTIME_FAIL_DISPLAY BEDTIME_FAIL_KEYBOARD \
     BEDTIME_REJECT_AUTO_DISABLE BEDTIME_FAIL_DISPLAY_GET BEDTIME_FAIL_KEYBOARD_GET \
-    BEDTIME_FAIL_DISPLAY_GET_FILE BEDTIME_FAIL_DISPLAY_SET_FILE \
+    BEDTIME_FAIL_DISPLAY_GET_FILE BEDTIME_FAIL_DISPLAY_SET_FILE BEDTIME_FAIL_KEYBOARD_GET_FILE \
+    BEDTIME_HOLD_KEYBOARD_SET_FILE \
     BEDTIME_FAIL_KEYBOARD_AUTO_GET BEDTIME_FAIL_KEYBOARD_AUTO_RESTORE BEDTIME_KEYBOARD_ID
   teardown_test_environment
 }
 
 bedtime_and_report() {
   local status=0
-  on_bedtime_start 123 $((LUMOS_FAKE_NOW + 3600)) || status=$?
+  on_bedtime_start "${1:-123}" $((LUMOS_FAKE_NOW + 3600)) || status=$?
   cat "${BEDTIME_LIGHT_LOG}" 2> /dev/null || true
   if [[ -f "$(bedtime_snapshot_file)" ]]; then
     echo "owner=$(cat "$(bedtime_snapshot_file)")"
@@ -100,4 +106,14 @@ bedtime_and_report() {
     echo 'owner=absent'
   fi
   return "${status}"
+}
+
+# Waits for a background fake to reach a test gate.
+wait_for_bedtime_test_file() {
+  local attempt
+  for attempt in {1..250}; do
+    if [[ -f "${1}" ]]; then return 0; fi
+    /bin/sleep 0.02
+  done
+  return 1
 }

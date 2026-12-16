@@ -61,6 +61,19 @@ Describe 'on_bedtime_transfer'
     The path "$(bedtime_snapshot_file)" should not be exist
   End
 
+  It 'rejects a stale predecessor deadline before transferring ownership'
+    spawn_fake_process
+    deadline=$((LUMOS_FAKE_NOW + 3600))
+    write_session_state "${LUMOS_FAKE_PID} timed ${deadline} -i" bedtime
+    write_bedtime_snapshot 123 456 enabled 0.6250 0.3750 enabled 42
+
+    When call on_bedtime_transfer "${LUMOS_FAKE_PID}" "${deadline}" 123 455
+
+    The status should be failure
+    The contents of file "$(bedtime_snapshot_file)" should eq '123 456 enabled 0.6250 0.3750 enabled 42'
+    The path "${BEDTIME_LIGHT_LOG}" should not be exist
+  End
+
   Describe 'when bedtime continues in a new generation'
     Parameters
       adjust 0.1250

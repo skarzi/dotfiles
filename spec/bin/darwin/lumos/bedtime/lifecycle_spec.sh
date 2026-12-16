@@ -61,6 +61,146 @@ Describe 'bedtime lifecycle'
     The path "$(bedtime_snapshot_file)" should not be exist
   End
 
+  It 'waits for the surviving dimmer before a competing stop restores the lights'
+    use_live_caffeinate
+    fixture_pid_file="${LUMOS_TEST_DIRECTORY}/fixture-pid"
+    start_session_end_worker() {
+      printf '%s\n' "${LUMOS_FAKE_PID}" > "${fixture_pid_file}"
+    }
+    export BEDTIME_HOLD_KEYBOARD_SET_FILE="${LUMOS_TEST_DIRECTORY}/hold-setter"
+    touch "${BEDTIME_HOLD_KEYBOARD_SET_FILE}"
+    lock_definition="$(declare -f flock_descriptor)"
+    eval "flock_original${lock_definition#flock_descriptor}"
+    stop_after_killing_launcher() {
+      local launcher stopper published_pid launcher_status=0 status=0
+      local stop_ready="${LUMOS_TEST_DIRECTORY}/stop-ready"
+      command_bedtime 1h > /dev/null &
+      launcher=$!
+      if ! wait_for_bedtime_test_file "${BEDTIME_HOLD_KEYBOARD_SET_FILE}.ready" \
+        || ! read -r LUMOS_FAKE_PID < "${fixture_pid_file}" \
+        || ! read -r published_pid _ < "$(state_file)" \
+        || [[ -z "${LUMOS_FAKE_PID}" || "${published_pid}" != "${LUMOS_FAKE_PID}" ]] \
+        || ! command kill -KILL "${launcher}"; then
+        rm -f "${BEDTIME_HOLD_KEYBOARD_SET_FILE}"
+        wait "${launcher}" 2> /dev/null || true
+        if [[ -f "${fixture_pid_file}" ]]; then
+          read -r LUMOS_FAKE_PID < "${fixture_pid_file}" || true
+        fi
+        return 1
+      fi
+      wait "${launcher}" 2> /dev/null || launcher_status=$?
+      if ((launcher_status != 137)); then
+        rm -f "${BEDTIME_HOLD_KEYBOARD_SET_FILE}"
+        return 1
+      fi
+      (
+        flock_descriptor() {
+          if flock_original "${1}" 6; then
+            echo available
+            touch "${stop_ready}"
+            return 0
+          fi
+          echo blocked
+          touch "${stop_ready}"
+          flock_original "${@}"
+        }
+        command_stop
+      ) > "${LUMOS_TEST_DIRECTORY}/stop-output" &
+      stopper=$!
+      wait_for_bedtime_test_file "${stop_ready}" || status=1
+      tail -n 1 "${BEDTIME_LIGHT_LOG}"
+      rm -f "${BEDTIME_HOLD_KEYBOARD_SET_FILE}"
+      wait "${stopper}" || status=1
+      cat "${LUMOS_TEST_DIRECTORY}/stop-output"
+      return "${status}"
+    }
+
+    When call stop_after_killing_launcher
+
+    The status should be success
+    The line 1 of output should eq 'keyboard:bedtime set 42 0'
+    The line 2 of output should eq 'blocked'
+    The line 3 of output should eq 'Lumos stopped'
+    The contents of file "${BEDTIME_DISPLAY_LEVEL}" should eq 0.6250
+    The contents of file "${BEDTIME_KEYBOARD_LEVEL}" should eq 0.3750
+    The contents of file "${BEDTIME_AUTO_STATE}" should eq enabled
+    The contents of file "${BEDTIME_KEYBOARD_AUTO}" should eq enabled
+    The path "$(state_file)" should not be exist
+    The path "$(bedtime_snapshot_file)" should not be exist
+  End
+
+  It 'keeps a successor dark when a failed restore wakes up and restores once on stop'
+    use_live_caffeinate
+    start_session_end_worker() { :; }
+    restore_fault="${LUMOS_TEST_DIRECTORY}/reject-light-reads"
+    export BEDTIME_FAIL_DISPLAY_GET_FILE="${restore_fault}" BEDTIME_FAIL_KEYBOARD_GET_FILE="${restore_fault}"
+    fields_definition="$(declare -f read_bedtime_snapshot_fields)"
+    eval "read_original_fields${fields_definition#read_bedtime_snapshot_fields}"
+    read_bedtime_snapshot_fields() {
+      read_original_fields "${@}" || return 1
+      if [[ -f "${LUMOS_TEST_DIRECTORY}/wake-retry" ]]; then
+        printf '%s %s\n' "${bedtime_pid}" "${bedtime_deadline}" > "${LUMOS_TEST_DIRECTORY}/retry-owner"
+      fi
+    }
+    sleep() {
+      if [[ "${1}" == 30 ]]; then
+        [[ ! -e "${LUMOS_TEST_DIRECTORY}/retry-sleeping" ]] || return 1
+        touch "${LUMOS_TEST_DIRECTORY}/retry-sleeping"
+        wait_for_bedtime_test_file "${LUMOS_TEST_DIRECTORY}/wake-retry"
+      else
+        /bin/sleep "${@}"
+      fi
+    }
+    replace_while_restoration_sleeps() {
+      local old_worker old_pid new_pid deadline snapshot
+      snapshot="$(bedtime_snapshot_file)"
+      command_bedtime 1h > /dev/null || return 1
+      old_pid="${LUMOS_FAKE_PID}"
+      touch "${restore_fault}"
+      command_stop > /dev/null || return 1
+      old_worker=$!
+      wait_for_bedtime_test_file "${LUMOS_TEST_DIRECTORY}/retry-sleeping" || return 1
+
+      command_bedtime 2h > /dev/null || return 1
+      read -r new_pid _ deadline _ < "$(state_file)"
+      [[ "${new_pid}" != "${old_pid}" && "${deadline}" == "$((LUMOS_FAKE_NOW + 7200))" ]] || return 1
+      [[ "$(cat "${snapshot}")" == "${new_pid} ${deadline} enabled 0.6250 0.3750 enabled 42" ]] || return 1
+      cp "${snapshot}" "${LUMOS_TEST_DIRECTORY}/successor-snapshot"
+      : > "${BEDTIME_LIGHT_LOG}"
+      rm -f "${restore_fault}"
+      touch "${LUMOS_TEST_DIRECTORY}/wake-retry"
+      wait "${old_worker}" || return 1
+      [[ "$(cat "${LUMOS_TEST_DIRECTORY}/retry-owner")" == "${new_pid} ${deadline}" \
+        && ! -s "${BEDTIME_LIGHT_LOG}" ]] || return 1
+      cmp -s "${snapshot}" "${LUMOS_TEST_DIRECTORY}/successor-snapshot" || return 1
+      [[ "$(cat "${BEDTIME_DISPLAY_LEVEL}")" == 0 && "$(cat "${BEDTIME_KEYBOARD_LEVEL}")" == 0 ]] || return 1
+      [[ "$(cat "${BEDTIME_AUTO_STATE}")" == disabled && "$(cat "${BEDTIME_KEYBOARD_AUTO}")" == disabled ]] || return 1
+      command_stop || return 1
+      cat "${BEDTIME_LIGHT_LOG}"
+    }
+
+    When call replace_while_restoration_sleeps
+
+    The status should be success
+    The line 1 of stderr should include 'Could not read the display brightness for restoration.'
+    The line 2 of stderr should include 'Could not read the keyboard brightness for restoration.'
+    The lines of stderr should eq 2
+    The line 1 of output should eq 'Lumos stopped'
+    The line 2 of output should eq 'display:get'
+    The line 3 of output should eq 'display:set 0.6250'
+    The line 4 of output should eq 'keyboard:bedtime get 42'
+    The line 5 of output should eq 'keyboard:bedtime set 42 0.3750'
+    The line 6 of output should eq 'keyboard:bedtime auto 42 enabled'
+    The line 7 of output should eq 'display:auto enable'
+    The lines of output should eq 7
+    The contents of file "${BEDTIME_DISPLAY_LEVEL}" should eq 0.6250
+    The contents of file "${BEDTIME_KEYBOARD_LEVEL}" should eq 0.3750
+    The contents of file "${BEDTIME_AUTO_STATE}" should eq enabled
+    The contents of file "${BEDTIME_KEYBOARD_AUTO}" should eq enabled
+    The path "$(state_file)" should not be exist
+    The path "$(bedtime_snapshot_file)" should not be exist
+  End
+
   Describe 'when replacement finds a damaged session record'
     Parameters
       expired cleared enabled 1

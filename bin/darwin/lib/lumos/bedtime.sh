@@ -282,26 +282,33 @@ on_bedtime_end() {
   return "${?}"
 }
 
-# Transfers the original readings and restoration checkpoints to a live
-# bedtime when repeating or adjusting it.
+# Adopts the loaded snapshot for a live bedtime under the session lock.
 # Arguments:
 #   ${1}: Successor PID.
 #   ${2}: Successor deadline.
 #   ${3}: Optional predecessor PID.
 #   ${4}: Predecessor deadline when `${3}` is supplied.
-# Reads the session and snapshot fields to validate ownership. Reports a
-# publication failure to stderr and returns 1.
-on_bedtime_transfer() {
-  read_bedtime_snapshot || return 0
-  [[ -z "${3:-}" ]] || is_bedtime_snapshot_owned_by "${3}" "${4}" || return 0
+# Reads the session and snapshot fields to validate ownership. Returns 1
+# if ownership cannot be confirmed or published.
+adopt_bedtime_snapshot() {
+  [[ -z "${3:-}" ]] || is_bedtime_snapshot_owned_by "${3}" "${4:-}" || return 1
+  (read_session && [[ "${session_command} ${session_pid} ${session_value}" == "bedtime ${1} ${2}" ]]) || return 1
   if is_bedtime_snapshot_owned_by "${1}" "${2}"; then return 0; fi
-  (read_session && [[ "${session_command} ${session_pid} ${session_value}" == "bedtime ${1} ${2}" ]]) || return 0
   if ! write_bedtime_snapshot "${1}" "${2}" "${bedtime_auto}" "${bedtime_display}" \
     "${bedtime_keyboard}" "${bedtime_keyboard_auto}" "${bedtime_keyboard_id}" "${bedtime_completed}"; then
     print_error "Could not transfer bedtime brightness ownership; it will be restored."
     return 1
   fi
   return 0
+}
+
+# Transfers the original readings and checkpoints without changing the lights.
+# Takes the same arguments as adopt_bedtime_snapshot. Absent or unreadable
+# snapshots are left alone. Returns 1 if adoption of a loaded snapshot fails.
+on_bedtime_transfer() {
+  read_bedtime_snapshot || return 0
+  adopt_bedtime_snapshot "${@}"
+  return "${?}"
 }
 
 # Dims bedtime lights whose cleanup has yet to start for owner PID `${1}`
@@ -315,8 +322,7 @@ on_bedtime_start() {
   local keyboard_light="${HOME}/dotfiles/bin/darwin/keyboard_light.sh" keyboard_settings extra
   local completed=""
   if read_bedtime_snapshot; then
-    on_bedtime_transfer "${1}" "${2}" || return 0
-    read_bedtime_snapshot && is_bedtime_snapshot_owned_by "${1}" "${2}" || return 0
+    adopt_bedtime_snapshot "${1}" "${2}" || return 0
     completed="${bedtime_completed}"
   else
     [[ "${?}" -eq 1 ]] || return 0
