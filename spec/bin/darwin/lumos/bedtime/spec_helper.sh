@@ -6,11 +6,13 @@ setup_bedtime_start_test() {
   export BEDTIME_AUTO_STATE="${LUMOS_TEST_DIRECTORY}/auto-state"
   export BEDTIME_DISPLAY_LEVEL="${LUMOS_TEST_DIRECTORY}/display-level"
   export BEDTIME_KEYBOARD_LEVEL="${LUMOS_TEST_DIRECTORY}/keyboard-level"
+  export BEDTIME_KEYBOARD_AUTO="${LUMOS_TEST_DIRECTORY}/keyboard-auto"
   export BEDTIME_LIGHT_LOG="${LUMOS_TEST_DIRECTORY}/light.log"
   mkdir -p "${HOME}/dotfiles/bin/darwin" "$(dirname "$(state_file)")"
   echo enabled > "${BEDTIME_AUTO_STATE}"
   echo 0.6250 > "${BEDTIME_DISPLAY_LEVEL}"
   echo 0.3750 > "${BEDTIME_KEYBOARD_LEVEL}"
+  echo enabled > "${BEDTIME_KEYBOARD_AUTO}"
   cat > "${HOME}/dotfiles/bin/darwin/display_light.sh" << 'FAKE'
 #!/bin/sh
 echo "display:$*" >> "${BEDTIME_LIGHT_LOG}"
@@ -42,14 +44,29 @@ FAKE
   cat > "${HOME}/dotfiles/bin/darwin/keyboard_light.sh" << 'FAKE'
 #!/bin/sh
 echo "keyboard:$*" >> "${BEDTIME_LIGHT_LOG}"
-case "$1" in
+if [ "$1" != bedtime ]; then exit 1; fi
+keyboard_id="${BEDTIME_KEYBOARD_ID:-42}"
+if [ "${3:-${keyboard_id}}" != "${keyboard_id}" ]; then exit 1; fi
+case "$2" in
 get)
   if [ "${BEDTIME_FAIL_KEYBOARD_GET:-false}" = true ]; then exit 1; fi
-  cat "${BEDTIME_KEYBOARD_LEVEL}"
+  if [ "${BEDTIME_FAIL_KEYBOARD_AUTO_GET:-false}" = true ]; then
+    echo 'keyboard_light: keyboard automatic brightness cannot be restored' >&2
+    exit 1
+  fi
+  printf '%s %s %s\n' "$(cat "${BEDTIME_KEYBOARD_LEVEL}")" "$(cat "${BEDTIME_KEYBOARD_AUTO}")" "${keyboard_id}"
   ;;
 set)
-  if [ "${BEDTIME_FAIL_KEYBOARD:-false}" = true ]; then exit 1; fi
-  echo "$2" > "${BEDTIME_KEYBOARD_LEVEL}"
+  echo disabled > "${BEDTIME_KEYBOARD_AUTO}"
+  if [ "${BEDTIME_FAIL_KEYBOARD:-false}" = true ]; then
+    echo 'keyboard_light: CoreBrightness refused the change' >&2
+    exit 1
+  fi
+  echo "$4" > "${BEDTIME_KEYBOARD_LEVEL}"
+  ;;
+auto)
+  if [ "${BEDTIME_FAIL_KEYBOARD_AUTO_RESTORE:-false}" = true ]; then exit 1; fi
+  echo "$4" > "${BEDTIME_KEYBOARD_AUTO}"
   ;;
 esac
 FAKE
@@ -68,7 +85,8 @@ teardown_bedtime_start_test() {
   unset BEDTIME_FAIL_AUTO_GET BEDTIME_FAIL_AUTO_DISABLE \
     BEDTIME_FAIL_AUTO_ENABLE BEDTIME_FAIL_AUTO_ENABLE_FILE BEDTIME_FAIL_DISPLAY BEDTIME_FAIL_KEYBOARD \
     BEDTIME_REJECT_AUTO_DISABLE BEDTIME_FAIL_DISPLAY_GET BEDTIME_FAIL_KEYBOARD_GET \
-    BEDTIME_FAIL_DISPLAY_GET_FILE BEDTIME_FAIL_DISPLAY_SET_FILE
+    BEDTIME_FAIL_DISPLAY_GET_FILE BEDTIME_FAIL_DISPLAY_SET_FILE \
+    BEDTIME_FAIL_KEYBOARD_AUTO_GET BEDTIME_FAIL_KEYBOARD_AUTO_RESTORE BEDTIME_KEYBOARD_ID
   teardown_test_environment
 }
 

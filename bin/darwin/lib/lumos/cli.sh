@@ -26,7 +26,8 @@ Usage: lumos <command> [options]
 Durations: 30s, 15m, 1h30m, '2d 3h 45m'. Use each unit at most once in
 d, h, m, s order. Timed status shows the local expiry above 30m remaining.
 `-d` also keeps the display on. Bedtime restores saved brightness levels
-that are still dimmed and re-enables automatic brightness if it disabled it.
+that are still dimmed and restores automatic brightness settings. It dims
+the keyboard only when its brightness level and automatic mode can be restored.
 If cleanup is interrupted, the next stop or replacement retries it.
 `run` fails while a session is active. `-i` does not block clamshell sleep on
 battery (`caffeinate -s` needs AC power).

@@ -42,7 +42,8 @@ cache_brightness() {
 # Globals:
 #   BRIGHTNESS_CACHE_FILE (written), OFF_THRESHOLD, LIGHT_NAME (read)
 # Arguments:
-#   ${1}: brightness (0.0-1.0)
+#   ${1}: brightness (0.0-1.0).
+#   Remaining arguments: passed to the device's brightness read and write.
 # Outputs:
 #   error and usage to STDERR on invalid brightness
 # Returns:
@@ -50,6 +51,7 @@ cache_brightness() {
 set_brightness() {
   local brightness="${1}"
   local current_brightness=""
+  shift
   if ! is_valid_brightness "${brightness}"; then
     echo "${LIGHT_NAME}: Brightness must be a number from 0.0 to 1.0." >&2
     echo "Usage: ${LIGHT_NAME}.sh set <0.0-1.0>" >&2
@@ -57,7 +59,7 @@ set_brightness() {
   fi
   if awk -v brightness="${brightness}" -v off_threshold="${OFF_THRESHOLD}" \
     'BEGIN { exit !(brightness <= off_threshold) }'; then
-    current_brightness="$(get_brightness)" || current_brightness=""
+    current_brightness="$(get_brightness "${@}")" || current_brightness=""
     if is_valid_brightness "${current_brightness}" \
       && awk -v current_brightness="${current_brightness}" \
         -v off_threshold="${OFF_THRESHOLD}" \
@@ -65,7 +67,7 @@ set_brightness() {
       cache_brightness "${current_brightness}"
     fi
   fi
-  apply_brightness "${brightness}"
+  apply_brightness "${brightness}" "${@}"
 }
 
 # Toggle off, restoring the last non-zero level on the next toggle.

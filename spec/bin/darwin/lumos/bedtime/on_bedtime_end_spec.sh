@@ -27,7 +27,7 @@ Describe 'on_bedtime_end'
   End
 
   It 'keeps one retry job across repeated failed stops'
-    write_bedtime_snapshot 123 456 enabled - -
+    write_bedtime_snapshot 123 456 enabled - - - -
     echo disabled > "${BEDTIME_AUTO_STATE}"
     export BEDTIME_FAIL_AUTO_ENABLE_FILE="${LUMOS_TEST_DIRECTORY}/reject-auto-enable"
     touch "${BEDTIME_FAIL_AUTO_ENABLE_FILE}"
@@ -59,7 +59,7 @@ Describe 'on_bedtime_end'
   End
 
   It 'can replace a killed retry worker while its external sleeper is still running'
-    write_bedtime_snapshot 123 456 enabled - -
+    write_bedtime_snapshot 123 456 enabled - - - -
     echo disabled > "${BEDTIME_AUTO_STATE}"
     export BEDTIME_FAIL_AUTO_ENABLE_FILE="${LUMOS_TEST_DIRECTORY}/reject-auto-enable"
     touch "${BEDTIME_FAIL_AUTO_ENABLE_FILE}"
@@ -104,14 +104,14 @@ Describe 'on_bedtime_end'
   End
 
   It 'leaves a superseding owner untouched when an old worker retries'
-    write_bedtime_snapshot 456 789 enabled - -
+    write_bedtime_snapshot 456 789 enabled - - - -
     echo disabled > "${BEDTIME_AUTO_STATE}"
 
     When call on_bedtime_end expired 123 456
 
     The status should be success
     The path "${BEDTIME_LIGHT_LOG}" should not be exist
-    The contents of file "$(bedtime_snapshot_file)" should eq '456 789 enabled - -'
+    The contents of file "$(bedtime_snapshot_file)" should eq '456 789 enabled - - - -'
     The contents of file "${BEDTIME_AUTO_STATE}" should eq disabled
   End
 

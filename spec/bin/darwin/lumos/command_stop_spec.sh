@@ -141,7 +141,7 @@ Describe 'command_stop'
   It 'restores an automatic-brightness override owned by the stopped session'
     spawn_fake_process
     write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 3600)) -i" bedtime
-    write_bedtime_snapshot "${LUMOS_FAKE_PID}" $((LUMOS_FAKE_NOW + 3600)) enabled - -
+    write_bedtime_snapshot "${LUMOS_FAKE_PID}" $((LUMOS_FAKE_NOW + 3600)) enabled - - - -
     mock_kill
     on_bedtime_end() {
       echo "restore:$*" > "${LUMOS_TEST_DIRECTORY}/restore.log"
@@ -173,7 +173,7 @@ Describe 'command_stop'
 
   It 'retries restoring an orphaned bedtime override with no session'
     mkdir -p "${XDG_STATE_HOME}/lumos"
-    write_bedtime_snapshot 123 456 enabled - -
+    write_bedtime_snapshot 123 456 enabled - - - -
     on_bedtime_end() { echo "restore:$2"; }
 
     When call command_stop

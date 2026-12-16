@@ -137,12 +137,16 @@ Describe 'command_bedtime'
 #!/bin/sh
 state=absent
 if [ -e "${XDG_STATE_HOME}/lumos/session" ]; then state=present; fi
-case "$1" in
-  auto | get)
+case "$*" in
+  'auto get' | get | 'bedtime get')
     echo "$(basename "$0") $* state=${state}" >> "${LUMOS_TEST_DIRECTORY}/dimming.log"
-    if [ "$1" = auto ]; then echo disabled; else echo 0.5000; fi
+    case "$1" in
+      auto) echo disabled ;;
+      get) echo 0.5000 ;;
+      bedtime) echo '0.5000 enabled 42' ;;
+    esac
     ;;
-  set)
+  'set 0' | 'bedtime set 42 0')
     snapshot=absent
     if [ -f "${XDG_STATE_HOME}/lumos/session.bedtime" ]; then snapshot=present; fi
     echo "$(basename "$0") $* state=${state} snapshot=${snapshot}" >> "${LUMOS_TEST_DIRECTORY}/dimming.log"
@@ -164,8 +168,8 @@ FAKE
     The stderr should include 'lumos: Could not dim the keyboard.'
     The contents of file "${LUMOS_TEST_DIRECTORY}/dimming.log" should include "display_light.sh auto get state=present
 display_light.sh get state=present
-keyboard_light.sh get state=present
+keyboard_light.sh bedtime get state=present
 display_light.sh set 0 state=present snapshot=present
-keyboard_light.sh set 0 state=present snapshot=present"
+keyboard_light.sh bedtime set 42 0 state=present snapshot=present"
   End
 End

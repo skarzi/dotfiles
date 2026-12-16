@@ -32,20 +32,40 @@ compile_if_stale() {
 }
 
 # Print the current keyboard backlight brightness.
+# Arguments:
+#   ${1}: optional bedtime keyboard ID.
 # Outputs:
 #   brightness (0.0000-1.0000) to STDOUT
 get_brightness() {
-  "${HELPER_BINARY}" get
+  if (($# == 0)); then
+    "${HELPER_BINARY}" get
+  else
+    local settings
+    settings="$("${HELPER_BINARY}" bedtime get "${1}")" || return 1
+    printf '%s\n' "${settings%% *}"
+  fi
 }
 
 # Set the keyboard backlight brightness, without validation or caching.
 # Arguments:
 #   ${1}: brightness (0.0-1.0)
+#   ${2}: optional bedtime keyboard ID.
 apply_brightness() {
-  "${HELPER_BINARY}" set "${1}"
+  if (($# == 1)); then
+    "${HELPER_BINARY}" set "${1}"
+  else
+    "${HELPER_BINARY}" bedtime set "${2}" "${1}"
+  fi
 }
 
 # shellcheck source=/dev/null  # Lib sits next to the script.
 source "${SCRIPT_DIR}/lib/light_common.sh"
 compile_if_stale
+if [[ "${1:-}" == bedtime ]]; then
+  if [[ "${2:-}" == set && $# -eq 4 ]]; then
+    set_brightness "${4}" "${3}"
+    exit "${?}"
+  fi
+  exec "${HELPER_BINARY}" "${@}"
+fi
 main "$@"

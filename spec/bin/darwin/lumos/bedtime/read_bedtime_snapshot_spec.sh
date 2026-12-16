@@ -15,7 +15,7 @@ Describe 'read_bedtime_snapshot'
     It 'preserves the bytes and mode and continues bedtime in strict mode'
       snapshot="$(bedtime_snapshot_file)"
       backup="${LUMOS_TEST_DIRECTORY}/original-snapshot"
-      printf '%s\n' '123 456 enabled 0.6250 0.3750' > "${snapshot}"
+      printf '%s\n' '123 456 enabled 0.6250 0.3750 enabled 42' > "${snapshot}"
       chmod 600 "${snapshot}"
       cp "${snapshot}" "${backup}"
       use_live_caffeinate
@@ -76,7 +76,7 @@ Describe 'read_bedtime_snapshot'
     End
 
     It 'leaves the snapshot and devices untouched through end, transfer and start'
-      printf '%s%b\n\n%b' '123 456 enabled 0.6250 0.3750' "$1" "$2" > "$(bedtime_snapshot_file)"
+      printf '%s%b\n\n%b' '123 456 enabled 0.6250 0.3750 enabled 42' "$1" "$2" > "$(bedtime_snapshot_file)"
       backup="${LUMOS_TEST_DIRECTORY}/damaged-snapshot"
       cp "$(bedtime_snapshot_file)" "${backup}"
       echo 0 > "${BEDTIME_DISPLAY_LEVEL}"
@@ -107,6 +107,26 @@ Describe 'read_bedtime_snapshot'
       The path "${BEDTIME_LIGHT_LOG}" should not be exist
       The path "${LUMOS_TEST_DIRECTORY}/retry-attempted" should not be exist
     End
+  End
+
+  It 'rejects a keyboard ID beyond the unsigned 64-bit limit before restoring anything'
+    snapshot='123 456 enabled 0.6250 0.0000 enabled 18446744073709551616'
+    printf '%s\n' "${snapshot}" > "$(bedtime_snapshot_file)"
+    echo 0 > "${BEDTIME_DISPLAY_LEVEL}"
+    echo 0 > "${BEDTIME_KEYBOARD_LEVEL}"
+    echo disabled > "${BEDTIME_AUTO_STATE}"
+    echo disabled > "${BEDTIME_KEYBOARD_AUTO}"
+
+    When call restore_bedtime_snapshot 123 456
+
+    The status should be success
+    The stderr should eq 'lumos: Could not read the bedtime brightness snapshot; brightness was left unchanged.'
+    The contents of file "$(bedtime_snapshot_file)" should eq "${snapshot}"
+    The contents of file "${BEDTIME_DISPLAY_LEVEL}" should eq 0
+    The contents of file "${BEDTIME_KEYBOARD_LEVEL}" should eq 0
+    The contents of file "${BEDTIME_AUTO_STATE}" should eq disabled
+    The contents of file "${BEDTIME_KEYBOARD_AUTO}" should eq disabled
+    The path "${BEDTIME_LIGHT_LOG}" should not be exist
   End
 
 End

@@ -396,7 +396,7 @@ Describe 'launch'
     start_caffeinate
     previous_pid="${LUMOS_FAKE_PID}"
     write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 600)) -i" bedtime
-    write_bedtime_snapshot "${LUMOS_FAKE_PID}" $((LUMOS_FAKE_NOW + 600)) enabled - -
+    write_bedtime_snapshot "${LUMOS_FAKE_PID}" $((LUMOS_FAKE_NOW + 600)) enabled - - - -
     mock_kill
     start_session_end_worker() {
       echo "$2 $4" > "${LUMOS_TEST_DIRECTORY}/restorer.log"
@@ -427,7 +427,7 @@ Describe 'launch'
     start_caffeinate
     previous_pid="${LUMOS_FAKE_PID}"
     write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW - 1)) -i" bedtime
-    write_bedtime_snapshot "${LUMOS_FAKE_PID}" $((LUMOS_FAKE_NOW - 1)) enabled - -
+    write_bedtime_snapshot "${LUMOS_FAKE_PID}" $((LUMOS_FAKE_NOW - 1)) enabled - - - -
     mock_kill
     start_session_end_worker() {
       echo "$2 $4" > "${LUMOS_TEST_DIRECTORY}/restorer.log"
@@ -461,7 +461,7 @@ Describe 'launch'
   It 'restores a bedtime automatic-brightness override when replacing it'
     spawn_fake_process
     write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 600)) -i" bedtime
-    write_bedtime_snapshot "${LUMOS_FAKE_PID}" $((LUMOS_FAKE_NOW + 600)) enabled - -
+    write_bedtime_snapshot "${LUMOS_FAKE_PID}" $((LUMOS_FAKE_NOW + 600)) enabled - - - -
     mock_kill
     on_bedtime_end() {
       echo "restore:$*" > "${LUMOS_TEST_DIRECTORY}/restore.log"

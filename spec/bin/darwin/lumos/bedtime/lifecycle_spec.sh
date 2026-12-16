@@ -10,7 +10,7 @@ Describe 'bedtime lifecycle'
     use_live_caffeinate
     start_caffeinate
     write_session_state "${LUMOS_FAKE_PID} timed ${LUMOS_FAKE_NOW} -i"$'\n'bedtime
-    write_bedtime_snapshot "${LUMOS_FAKE_PID}" "${LUMOS_FAKE_NOW}" enabled - -
+    write_bedtime_snapshot "${LUMOS_FAKE_PID}" "${LUMOS_FAKE_NOW}" enabled - - - -
     echo disabled > "${BEDTIME_AUTO_STATE}"
     wait_for_detached_restore() {
       local attempt=0
@@ -38,6 +38,7 @@ Describe 'bedtime lifecycle'
 
   It 'ends at its deadline with originally disabled automatic brightness'
     echo disabled > "${BEDTIME_AUTO_STATE}"
+    echo disabled > "${BEDTIME_KEYBOARD_AUTO}"
     export LUMOS_FAKE_NOW_FILE="${LUMOS_TEST_DIRECTORY}/now"
     use_live_caffeinate
     bedtime_until_expiry() {
@@ -51,9 +52,11 @@ Describe 'bedtime lifecycle'
     The status should be success
     The output should include 'display:set 0'
     The output should include 'display:set 0.6250'
-    The output should include 'keyboard:set 0.3750'
+    The output should include 'keyboard:bedtime set 42 0.3750'
+    The output should include 'keyboard:bedtime auto 42 disabled'
     The output should not include 'display:auto enable'
     The contents of file "${BEDTIME_AUTO_STATE}" should eq disabled
+    The contents of file "${BEDTIME_KEYBOARD_AUTO}" should eq disabled
     The path "$(state_file)" should not be exist
     The path "$(bedtime_snapshot_file)" should not be exist
   End
@@ -76,7 +79,7 @@ Describe 'bedtime lifecycle'
       esac
       write_session_state "${damaged_record}"
       read -r marker_pid marker_deadline <<< "${marker}"
-      write_bedtime_snapshot "${marker_pid}" "${marker_deadline}" enabled - -
+      write_bedtime_snapshot "${marker_pid}" "${marker_deadline}" enabled - - - -
       echo disabled > "${BEDTIME_AUTO_STATE}"
       sleep() {
         if [[ "$1" == 30 ]]; then
@@ -93,7 +96,7 @@ Describe 'bedtime lifecycle'
           [[ -f "${LUMOS_TEST_DIRECTORY}/retry-scheduled" ]] || return 2
         fi
         if [[ -f "$(bedtime_snapshot_file)" ]]; then
-          [[ "$(cat "$(bedtime_snapshot_file)")" == "${marker} enabled - -" ]] || return 2
+          [[ "$(cat "$(bedtime_snapshot_file)")" == "${marker} enabled - - - -" ]] || return 2
           echo retained
         else
           echo cleared
@@ -124,7 +127,7 @@ Describe 'bedtime lifecycle'
     It 'keeps the record and restores orphaned brightness on stop'
       spawn_fake_process
       write_session_state "${LUMOS_FAKE_PID} $1 4242 -i"$'\n'bedtime
-      write_bedtime_snapshot 123 $((LUMOS_FAKE_NOW + 3600)) enabled - -
+      write_bedtime_snapshot 123 $((LUMOS_FAKE_NOW + 3600)) enabled - - - -
       echo disabled > "${BEDTIME_AUTO_STATE}"
       mock_kill
       reject_invalid_bedtime() {

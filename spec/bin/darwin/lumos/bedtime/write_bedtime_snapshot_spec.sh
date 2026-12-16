@@ -15,7 +15,7 @@ Describe 'write_bedtime_snapshot'
     It 'writes mode 0600 and preserves the caller umask'
       claim_and_report_mode() (
         umask "$1"
-        write_bedtime_snapshot 123 456 enabled 0.6250 0.3750 || return 1
+        write_bedtime_snapshot 123 456 enabled 0.6250 0.3750 enabled 42 || return 1
         ls -l "$(bedtime_snapshot_file)" | cut -c1-10
         umask
       )
@@ -25,7 +25,7 @@ Describe 'write_bedtime_snapshot'
       The status should be success
       The line 1 of output should eq '-rw-------'
       The line 2 of output should eq "0$1"
-      The contents of file "$(bedtime_snapshot_file)" should eq '123 456 enabled 0.6250 0.3750'
+      The contents of file "$(bedtime_snapshot_file)" should eq '123 456 enabled 0.6250 0.3750 enabled 42'
     End
   End
 
