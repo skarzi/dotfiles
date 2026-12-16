@@ -143,10 +143,11 @@ command_start() {
 # `${@}` is a duration with an optional sign: `+30m` or `30m` adds, `-1h 30m`
 # removes. A zero adjustment (`0m`) is skipped with a notice. A result of zero
 # or less is an error, so a typo cannot end the session.
-# Reads `session_kind`, `session_pid`, `session_value` and `session_flags`.
+# Reads `session_kind`, `session_generation`, `session_value` and `session_flags`.
 # Prints the adjustment on stdout or a diagnostic on stderr and returns 1.
 command_adjust() {
-  local argument="${*}" sign="+" seconds expiry flags remaining expected_pid
+  local argument="${*}" sign="+" seconds expiry flags remaining
+  local expected_session_fingerprint
 
   case "${argument:0:1}" in
     + | -)
@@ -168,7 +169,7 @@ command_adjust() {
     print_error "There is no active timed session to adjust."
     return 1
   fi
-  expected_pid="${session_pid}"
+  expected_session_fingerprint="${session_generation}"
   if [[ "${sign}" == "-" ]]; then
     seconds=$((0 - seconds))
   fi
@@ -180,7 +181,7 @@ command_adjust() {
     return 1
   fi
 
-  launch timed "${expiry}" "${flags}" "" "${expected_pid}"
+  launch timed "${expiry}" "${flags}" "" "${expected_session_fingerprint}"
   echo "Lumos adjusted: ${sign}${argument}," \
     "$(format_remaining "${remaining}") remaining (${flags})" || return 1
   return 0

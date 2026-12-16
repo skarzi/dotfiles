@@ -240,17 +240,17 @@ start_session_end_worker() {
 #   ${2}: Expiry epoch (`timed`) or watched PID (`watch`, `run`).
 #   ${3}: Flags, `-i` or `-i -d`.
 #   ${4}: Owning command (defaults to `start`, `watch` or `run` by kind).
-#   ${5}: Expected previous PID for rejection of a raced session change.
+#   ${5}: Optional session fingerprint (`session_generation`) read by `adjust`.
 # Globals:
 #   Reads the session fields and end reason populated by `read_session`.
 # Returns:
 #   `1` if the state cannot be written (the new `caffeinate` is terminated), or
-#   for a `run` while a session is active (nothing is replaced).
+#   if the expected session changed or a `run` finds an active session.
 launch() {
   umask 077
   local new_kind="${1}" new_value="${2}" new_flags="${3}"
-  local new_command="${4:-${new_kind/#timed/start}}" expected_previous_pid="${5:-}"
-  local new_pid now file
+  local new_command="${4:-${new_kind/#timed/start}}"
+  local expected_session_fingerprint="${5:-}" new_pid now file
   [[ "${new_command}" != bedtime || "${new_kind}" == timed ]] || return 1
   now="$(date +%s)"
   file="$(state_file)"
@@ -275,6 +275,13 @@ launch() {
     return 1
   fi
   read_session || true
+  if [[ -n "${expected_session_fingerprint}" ]] \
+    && [[ "${session_end_reason}" != replaced
+      || "${session_generation}" != "${expected_session_fingerprint}" ]]; then
+    release_lock
+    print_error "The session changed. Retry the command."
+    return 1
+  fi
   if [[ -f "${file}" && ! -L "${file}" && -z "${session_pid}" ]]; then
     recover_orphaned_bedtime expired "" "" "" "${now}"
     release_lock
@@ -289,14 +296,7 @@ launch() {
   # Hooks can load the successor and overwrite the shared session fields.
   local old_command="${session_command}" old_pid="${session_pid}"
   local old_value="${session_value}" old_reason="${session_end_reason}"
-  if [[ -n "${expected_previous_pid}" ]]; then
-    if [[ "${old_reason}" != replaced || "${old_pid}" != "${expected_previous_pid}" ]]; then
-      release_lock
-      print_error "The session changed. Retry the command."
-      return 1
-    fi
-    new_command="${old_command}"
-  fi
+  if [[ -n "${expected_session_fingerprint}" ]]; then new_command="${old_command}"; fi
 
   start_session_assertion "${new_kind}" "${new_value}" "${new_flags}" "${now}"
   new_pid="${!}"
@@ -307,7 +307,7 @@ launch() {
   fi
   start_session_end_worker "${new_command}" "${new_pid}" "${new_kind}" "${new_value}" "${new_flags}" || true
   if [[ "${old_reason}" != exited ]]; then terminate_assertion "${old_pid}" "${new_pid}" || true; fi
-  if [[ -n "${expected_previous_pid}" ]]; then
+  if [[ -n "${expected_session_fingerprint}" ]]; then
     run_session_hook "${new_command}" transfer "${new_pid}" "${new_value}" "${old_pid}" "${old_value}" || true
   else
     if [[ -n "${old_pid}" ]]; then

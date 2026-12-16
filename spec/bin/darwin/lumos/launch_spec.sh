@@ -505,7 +505,7 @@ Describe 'launch'
     write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 600)) -i"
     reject_raced_adjustment_and_report() {
       local status=0
-      launch timed $((LUMOS_FAKE_NOW + 1200)) "-i" "" 999999 \
+      launch timed $((LUMOS_FAKE_NOW + 1200)) "-i" "" "999999 timed $((LUMOS_FAKE_NOW + 600)) -i start" \
         || status=$?
       head -n 1 "$(state_file)"
       cat "${LUMOS_CAFFEINATE_LOG}" 2> /dev/null || true
@@ -520,6 +520,49 @@ Describe 'launch'
     The output should eq "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 600)) -i"
   End
 
+  Describe 'when the session record changes with the same PID'
+    Parameters
+      active
+      malformed
+    End
+
+    It "rejects the $1 replacement before any launch side effects"
+      spawn_fake_process
+      write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 600)) -i"
+      replacement="${LUMOS_TEST_DIRECTORY}/replacement"
+      replacement_deadline="$((LUMOS_FAKE_NOW + 1200))"
+      if [[ "${1}" == malformed ]]; then replacement_deadline=invalid; fi
+      printf '%s\n' "${LUMOS_FAKE_PID} timed ${replacement_deadline} -i" start > "${replacement}"
+      lock_function="$(declare -f acquire_lock)"
+      eval "acquire_real_lock${lock_function#acquire_lock}"
+      acquire_lock() {
+        acquire_real_lock || return 1
+        cp "${replacement}" "$(state_file)"
+      }
+      start_caffeinate() {
+        printf 'spawned\n' > "${LUMOS_CAFFEINATE_LOG}"
+        : &
+      }
+      mock_kill
+      hook_log_file="${LUMOS_TEST_DIRECTORY}/hooks"
+      run_session_hook() { touch "${hook_log_file}"; }
+      recover_orphaned_bedtime() { touch "${hook_log_file}"; }
+      adjust_and_verify_state() {
+        trap 'cmp -s "${replacement}" "$(state_file)" || exit 2' EXIT
+        command_adjust +10m
+      }
+
+      When run strict adjust_and_verify_state
+
+      The status should eq 1
+      The stderr should eq 'lumos: The session changed. Retry the command.'
+      The output should be blank
+      The path "${LUMOS_CAFFEINATE_LOG}" should not be exist
+      The path "${LUMOS_KILL_LOG}" should not be exist
+      The path "${hook_log_file}" should not be exist
+    End
+  End
+
   It 'rejects an adjustment whose matching predecessor has expired'
     spawn_fake_process
     old_record="${LUMOS_FAKE_PID} timed ${LUMOS_FAKE_NOW} -i"$'\n'start
@@ -528,7 +571,7 @@ Describe 'launch'
     on_start_transfer() { echo 'unexpected transfer hook'; }
     adjust_expired_session_and_report_lock() {
       local status=0
-      launch timed "$((LUMOS_FAKE_NOW + 60))" -i "" "${LUMOS_FAKE_PID}" || status="${?}"
+      launch timed "$((LUMOS_FAKE_NOW + 60))" -i "" "${LUMOS_FAKE_PID} timed ${LUMOS_FAKE_NOW} -i start" || status="${?}"
       report_lock
       return "${status}"
     }
