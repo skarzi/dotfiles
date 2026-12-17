@@ -16,6 +16,7 @@ redshift.conf
 .config/brew/
 .config/karabiner/
 .config/macos-defaults/
+.config/swiftbar/
 .config/yabai/
 .chezmoiscripts/darwin/
 {{- end }}

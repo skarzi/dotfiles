@@ -88,6 +88,7 @@ brew "xdot"
 cask "font-hack-nerd-font"
 cask "gpg-suite-no-mail"
 cask "karabiner-elements"
+cask "swiftbar"
 {{- if eq .env "personal" }}
 mas "Amphetamine", id: 937984704
 {{- end }}

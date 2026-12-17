@@ -241,16 +241,18 @@ start_session_end_worker() {
 #   ${3}: Flags, `-i` or `-i -d`.
 #   ${4}: Owning command (defaults to `start`, `watch` or `run` by kind).
 #   ${5}: Optional session fingerprint (`session_generation`) read by `adjust`.
+#   ${6}: Whether to refuse if Lumos still owns a session assertion (`true`).
 # Globals:
-#   Reads the session fields and end reason populated by `read_session`.
+#   Reads the session fields, end reason and assertion ownership from `read_session`.
 # Returns:
 #   `1` if the state cannot be written (the new `caffeinate` is terminated), or
-#   if the expected session changed or a `run` finds an active session.
+#   if the expected session changed or the command requires an idle session.
 launch() {
   umask 077
   local new_kind="${1}" new_value="${2}" new_flags="${3}"
   local new_command="${4:-${new_kind/#timed/start}}"
   local expected_session_fingerprint="${5:-}" new_pid now file
+  local is_idle_required="${6:-false}"
   [[ "${new_command}" != bedtime || "${new_kind}" == timed ]] || return 1
   now="$(date +%s)"
   file="$(state_file)"
@@ -275,6 +277,11 @@ launch() {
     return 1
   fi
   read_session || true
+  if [[ "${is_idle_required}" == true && "${is_session_assertion_owned}" == true ]]; then
+    release_lock
+    print_error 'Stop the current Lumos session before starting a new one.'
+    return 1
+  fi
   if [[ -n "${expected_session_fingerprint}" ]] \
     && [[ "${session_end_reason}" != replaced
       || "${session_generation}" != "${expected_session_fingerprint}" ]]; then

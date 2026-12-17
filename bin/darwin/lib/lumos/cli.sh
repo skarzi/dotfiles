@@ -14,7 +14,8 @@ command_help() {
   cat << 'EOF'
 Usage: lumos <command> [options]
 
-  lumos start [-d|--display] <duration>     Start a timed session.
+  lumos start [--if-idle] [-d|--display] <duration>
+                                            Start a timed session.
   lumos adjust <+|-duration>                Add or remove time (timed sessions).
   lumos watch [-d|--display] <pid>          Stay awake while <pid> is running.
   lumos run [-d|--display] -- <command...>  Stay awake while <command> runs.
@@ -25,7 +26,8 @@ Usage: lumos <command> [options]
 
 Durations: 30s, 15m, 1h30m, '2d 3h 45m'. Use each unit at most once in
 d, h, m, s order. Timed status shows the local expiry above 30m remaining.
-`-d` also keeps the display on. Bedtime restores saved brightness levels
+`-d` also keeps the display on. `--if-idle` requires any existing Lumos
+assertion to be stopped first. Bedtime restores saved brightness levels
 that are still dimmed and restores automatic brightness settings. It dims
 the keyboard only when its brightness level and automatic mode can be restored.
 If cleanup is interrupted, the next stop or replacement retries it.
@@ -119,13 +121,21 @@ split_display_flag() {
   return 0
 }
 
-# Starts a timed session using the duration and optional display flag in `${@}`.
+# Starts a timed session with the duration and optional flags in `${@}`.
 # Reads `display_flags` and `positional_args` after option parsing.
 # Prints the session on stdout or an error on stderr.
 command_start() {
-  local duration seconds flags now
+  local duration seconds flags now argument is_idle_required=false
+  local -a arguments=()
 
-  split_display_flag "${@}" || return 1
+  for argument in "${@}"; do
+    if [[ "${argument}" == --if-idle ]]; then
+      is_idle_required=true
+    else
+      arguments+=("${argument}")
+    fi
+  done
+  split_display_flag "${arguments[@]}" || return 1
   duration="${positional_args[*]:-}"
   if ! seconds="$(parse_duration "${duration}")"; then
     report_bad_arguments "Duration must look like 30s, 1h30m or '2d 3h 45m'."
@@ -134,7 +144,7 @@ command_start() {
   flags="${display_flags}"
 
   now="$(date +%s)"
-  launch timed "$((now + seconds))" "${flags}"
+  launch timed "$((now + seconds))" "${flags}" "" "" "${is_idle_required}"
   echo "Lumos started: ${duration} (${flags})" || return 1
   return 0
 }

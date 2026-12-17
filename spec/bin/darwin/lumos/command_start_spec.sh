@@ -36,6 +36,62 @@ Describe 'command_start'
     The line 3 of output should match pattern "[0-9]* timed 1791783900 -i -d"
   End
 
+  Describe 'when idle is required'
+    guarded_start_and_report() {
+      trap 'cat "$(state_file)"; report_state_and_kills; report_lock' EXIT
+      command_start --if-idle -d 1h
+    }
+
+    It 'starts a display-awake session when idle'
+      start_and_show_launch() {
+        command_start -d '1h 30m' --if-idle
+        caffeinate_log
+      }
+
+      When call start_and_show_launch
+
+      The status should be success
+      The line 1 of output should eq 'Lumos started: 1h 30m (-i -d)'
+      The line 2 of output should eq '-i -d -t 5400'
+    End
+
+    It 'leaves a session published while waiting for the lock untouched'
+      spawn_fake_process
+      hold_lock_then_write_session
+      mock_kill
+      start_session_assertion() { printf 'unexpected assertion launch\n'; }
+
+      When run strict guarded_start_and_report
+
+      The status should be failure
+      The stderr should eq 'lumos: Stop the current Lumos session before starting a new one.'
+      The lines of output should eq 5
+      The line 1 of output should eq "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW + 3600)) -i"
+      The line 2 of output should eq 'start'
+      The line 4 of output should eq 'kills=0'
+      The line 5 of output should eq 'lock=absent'
+    End
+
+    It 'leaves an expired session whose assertion is still owned untouched'
+      spawn_fake_process
+      write_session_state "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW - 1)) -i" bedtime
+      mock_kill
+      start_session_assertion() { printf 'unexpected assertion launch\n'; }
+      on_bedtime_end() { printf 'unexpected end hook\n'; }
+      recover_orphaned_bedtime() { printf 'unexpected recovery\n'; }
+
+      When run strict guarded_start_and_report
+
+      The status should be failure
+      The stderr should eq 'lumos: Stop the current Lumos session before starting a new one.'
+      The lines of output should eq 5
+      The line 1 of output should eq "${LUMOS_FAKE_PID} timed $((LUMOS_FAKE_NOW - 1)) -i"
+      The line 2 of output should eq 'bedtime'
+      The line 4 of output should eq 'kills=0'
+      The line 5 of output should eq 'lock=absent'
+    End
+  End
+
   Describe 'with a display flag'
     Parameters
       "30m" "-d"

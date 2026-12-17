@@ -21,16 +21,6 @@ _lumos_has_word() {
   return 1
 }
 
-# Offers `-d` and `--display` unless one is already present.
-_complete_lumos_display_flag() {
-  local options=""
-
-  if ! _lumos_has_word "-d" && ! _lumos_has_word "--display"; then
-    options="-d --display"
-  fi
-  _lumos_words "${options}" "${COMP_WORDS[COMP_CWORD]}"
-}
-
 _complete_lumos() {
   local subcommand="${COMP_WORDS[1]:-}" word="${COMP_WORDS[COMP_CWORD]}"
   local index options="" past_double_dash=false
@@ -45,7 +35,13 @@ _complete_lumos() {
   case "${subcommand}" in
     start | watch)
       if [[ "${word}" == -* || "${COMP_CWORD}" -gt 2 ]]; then
-        _complete_lumos_display_flag
+        if ! _lumos_has_word "-d" && ! _lumos_has_word "--display"; then
+          options="-d --display"
+        fi
+        if [[ "${subcommand}" == start ]] && ! _lumos_has_word "--if-idle"; then
+          options+=" --if-idle"
+        fi
+        _lumos_words "${options}" "${word}"
       else
         COMPREPLY=()
       fi

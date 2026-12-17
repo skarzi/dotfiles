@@ -41,13 +41,33 @@ Describe 'lumos completion'
     The line 2 of output should eq "--display"
   End
 
-  It 'does not offer the display flag twice'
+  It 'offers the idle guard without repeating an existing display flag'
     COMP_WORDS=(lumos start -d "")
     COMP_CWORD=3
 
     When call show_completions _complete_lumos
 
+    The output should eq "--if-idle"
+  End
+
+  It 'does not repeat the idle guard'
+    COMP_WORDS=(lumos start --if-idle --display "")
+    COMP_CWORD=4
+
+    When call show_completions _complete_lumos
+
     The output should eq ""
+  End
+
+  It 'offers only display flags to watch'
+    COMP_WORDS=(lumos watch -)
+    COMP_CWORD=2
+
+    When call show_completions _complete_lumos
+
+    The lines of output should eq 2
+    The line 1 of output should eq "-d"
+    The line 2 of output should eq "--display"
   End
 
   It 'offers -- and the display flag to run'
