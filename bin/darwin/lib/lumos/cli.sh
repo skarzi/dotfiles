@@ -324,7 +324,7 @@ command_status() {
   if [[ "${is_short}" == true ]]; then
     echo "${activity}" || return 1
   else
-    echo "Lumos active: ${activity} (PID ${session_pid}, ${session_flags})" || return 1
+    echo "${activity} (PID ${session_pid}, ${session_flags})" || return 1
   fi
   return 0
 }

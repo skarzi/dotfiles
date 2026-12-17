@@ -64,7 +64,7 @@ Describe 'read_session'
 
     When call command_status
 
-    The output should eq "Lumos active: running a command (PID ${LUMOS_FAKE_PID}, -i)"
+    The output should eq "running a command (PID ${LUMOS_FAKE_PID}, -i)"
   End
 
   It 'treats a run session of a dead process as stale'
@@ -145,7 +145,7 @@ Describe 'read_session'
 
       When call command_status
 
-      The output should eq "Lumos active: 10m 0s remaining (PID ${LUMOS_FAKE_PID}, -i)"
+      The output should eq "10m 0s remaining (PID ${LUMOS_FAKE_PID}, -i)"
     End
   End
 

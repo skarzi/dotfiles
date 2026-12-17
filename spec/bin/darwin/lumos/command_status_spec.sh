@@ -35,7 +35,7 @@ Describe 'command_status'
       When call command_status
 
       The status should be success
-      The output should eq "Lumos active: $2 remaining (PID ${LUMOS_FAKE_PID}, -i)"
+      The output should eq "${2} remaining (PID ${LUMOS_FAKE_PID}, -i)"
     End
   End
 
@@ -45,7 +45,7 @@ Describe 'command_status'
 
     When call command_status
 
-    The output should eq "Lumos active: watching PID 4242 (PID ${LUMOS_FAKE_PID}, -i -d)"
+    The output should eq "watching PID 4242 (PID ${LUMOS_FAKE_PID}, -i -d)"
   End
 
   It 'shows a command run without a countdown'
@@ -54,7 +54,7 @@ Describe 'command_status'
 
     When call command_status
 
-    The output should eq "Lumos active: running a command (PID ${LUMOS_FAKE_PID}, -i -d)"
+    The output should eq "running a command (PID ${LUMOS_FAKE_PID}, -i -d)"
   End
 
   Describe '--short'

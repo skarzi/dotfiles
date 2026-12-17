@@ -113,7 +113,7 @@ render_menu() {
     return 0
   fi
 
-  if [[ "${details}" == 'Lumos active: '[0-9]* ]]; then
+  if [[ "${details}" == [0-9]* ]]; then
     if ! short_status="$("${LUMOS_BASH}" "${LUMOS_SCRIPT}" status --short 2> /dev/null)"; then
       return 0
     fi
@@ -131,7 +131,7 @@ render_menu() {
     plugin_path="${PWD}/${plugin_path}"
   fi
   duration_action="bash=\"${LUMOS_BASH}\" param0=\"${plugin_path}\""
-  if [[ "${details}" == 'Lumos active: '*
+  if [[ "${details}" == *' (PID '[0-9]*')'
     || "${details}" == 'Lumos expired, but caffeinate is still running.'* ]]; then
     is_assertion_running=true
     title_options+=' color=#3A382F,#FFFCE8'
@@ -139,7 +139,7 @@ render_menu() {
 
   printf '%s%s | dropdown=false %s\n---\n' \
     "${icon}" "${remaining:+ ${remaining}}" "${title_options}" || return 1
-  printf '%s\n' "${details#Lumos active: }" || return 1
+  printf '%s\n' "${details}" || return 1
   if [[ "${is_assertion_running}" == true ]]; then
     printf 'Stop | %s param1=stop %s\n' "${lumos_action}" "${action_options}" || return 1
   fi

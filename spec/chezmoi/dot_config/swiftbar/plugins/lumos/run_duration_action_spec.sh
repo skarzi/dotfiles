@@ -29,7 +29,7 @@ Describe 'Lumos SwiftBar duration actions'
     End
 
     It 'forwards signed durations as a single argument'
-      stub_lumos_status 'Lumos active: 3h 1m remaining (PID 456, -i)' '3h 1m'
+      stub_lumos_status '3h 1m remaining (PID 456, -i)' '3h 1m'
       dialog_result="confirmed:${1}"
 
       When run run_swiftbar_action adjust
@@ -76,7 +76,7 @@ Describe 'Lumos SwiftBar duration actions'
   End
 
   It 'shows the first diagnostic when Lumos rejects the duration'
-    stub_lumos_status 'Lumos active: 3h 1m remaining (PID 456, -i)' '3h 1m'
+    stub_lumos_status '3h 1m remaining (PID 456, -i)' '3h 1m'
     dialog_result='confirmed:'
     lumos_error='lumos: Adjustment must look like +30m.'
 

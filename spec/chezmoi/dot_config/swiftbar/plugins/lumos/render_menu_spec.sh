@@ -28,7 +28,7 @@ Describe 'Lumos SwiftBar menu'
     End
 
     It 'shows the countdown in the bar and offers details and actions in the menu'
-      details="Lumos active: ${3} remaining (PID 456, -i -d)"
+      details="${3} remaining (PID 456, -i -d)"
       stub_lumos_status "${details}" "${1}"
 
       When run run_swiftbar_plugin
@@ -51,7 +51,7 @@ Describe 'Lumos SwiftBar menu'
     End
 
     It 'shows only the icon in the bar and offers details, Stop, and Bedtime in the menu'
-      details="Lumos active: ${2} (PID 456, -i)"
+      details="${2} (PID 456, -i)"
       stub_lumos_status "${details}" "${1}"
 
       When run run_swiftbar_plugin
@@ -82,7 +82,7 @@ Describe 'Lumos SwiftBar menu'
   End
 
   It 'shows idle details, Start, and Bedtime when a timed session ends between reads'
-    stub_lumos_status 'Lumos active: 0m 7s remaining (PID 456, -i)' '' 'Lumos inactive'
+    stub_lumos_status '0m 7s remaining (PID 456, -i)' '' 'Lumos inactive'
 
     When run run_swiftbar_plugin
 
@@ -102,8 +102,8 @@ Describe 'Lumos SwiftBar menu'
     End
 
     It 'shows the new session details and offers Stop and Bedtime'
-      details="Lumos active: ${2} (PID 789, -i)"
-      stub_lumos_status 'Lumos active: 0m 7s remaining (PID 456, -i)' "${1}" "${details}"
+      details="${2} (PID 789, -i)"
+      stub_lumos_status '0m 7s remaining (PID 456, -i)' "${1}" "${details}"
 
       When run run_swiftbar_plugin
 
@@ -120,7 +120,7 @@ Describe 'Lumos SwiftBar menu'
   It 'prints nothing when short status fails'
     cat > "${lumos}" <<'EOF'
 if [[ "${*}" == status ]]; then
-  echo 'Lumos active: 12m 4s remaining (PID 456, -i)'
+  echo '12m 4s remaining (PID 456, -i)'
   exit 0
 fi
 echo 12m
