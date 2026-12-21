@@ -56,7 +56,7 @@ brew "tree-sitter"
 brew "tree-sitter-cli"
 brew "yq"
 cask "antigravity-cli"
-cask "claude-code"
+cask "claude-code@latest"
 cask "codex"
 
 # SYSTEM & UTILITIES
