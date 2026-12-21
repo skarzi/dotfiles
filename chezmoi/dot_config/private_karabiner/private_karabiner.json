@@ -211,7 +211,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/opt/homebrew/bin/bash \"${HOME}/dotfiles/bin/darwin/lumos.sh\" bedtime 12h"
+                                        "shell_command": "\"${HOME}/dotfiles/bin/darwin/lumos.sh\" bedtime 12h"
                                     }
                                 ],
                                 "type": "basic"
