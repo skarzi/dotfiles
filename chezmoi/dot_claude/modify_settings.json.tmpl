@@ -10,7 +10,6 @@ BASE_CONFIG=$(
 {
   "editorMode": "vim",
   "effortLevel": "xhigh",
-  "instructionFiles": "claude-md-and-agents-md",
   "model": "sonnet",
   "permissions": {
     "allow": [
@@ -24,6 +23,13 @@ BASE_CONFIG=$(
     ]
   },
   "plansDirectory": ".agents/plans",
+  "pluginConfigs": {
+    "cc-plugin-agents-md@builtin": {
+      "options": {
+        "instructionFiles": "claude-md-and-agents-md"
+      }
+    }
+  },
   "statusLine": {
     "type": "command",
     "command": "ccstatusline",
@@ -41,5 +47,5 @@ else
   jq -n \
     --argjson existing "${EXISTING_CONFIG}" \
     --argjson base "${BASE_CONFIG}" \
-    '($existing * $base) | .permissions.allow = (($existing.permissions.allow // []) + ($base.permissions.allow // []) | unique)'
+    '($existing * $base) | del(.instructionFiles, .pluginConfigs["agents-md@builtin"]) | .permissions.allow = (($existing.permissions.allow // []) + ($base.permissions.allow // []) | unique)'
 fi
