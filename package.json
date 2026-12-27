@@ -3,7 +3,7 @@
   "dependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
-    "markdownlint-cli2": "^0.24.2"
+    "markdownlint-cli2": "^0.25.0"
   },
   "scripts": {
     "lint:md": "markdownlint-cli2",
