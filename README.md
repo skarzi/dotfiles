@@ -63,6 +63,19 @@ mise trust && mise run install
 
 List all available tasks with `mise tasks`.
 
+### Applying Dotfiles
+
+Apply changes from `chezmoi/` with diff output, prompting only on conflicts
+(`--verbose --less-interactive`):
+
+```bash
+mise run chezmoi:apply
+```
+
+Extra `chezmoi` flags and targets can be passed directly (for example,
+`mise run chezmoi:apply --dry-run --force`, `--init`, `--skip-secrets`, or
+`--exclude=scripts`).
+
 ### Linting
 
 All linters run via pre-commit hooks. To run them manually:

@@ -31,6 +31,11 @@ run         = [
   { task = "test" },
 ]
 
+[tasks."chezmoi:apply"]
+description = "Apply chezmoi dotfiles, prompting only on conflicts."
+raw         = true
+run         = "chezmoi apply --less-interactive --source chezmoi --verbose"
+
 [tasks.clean]
 description = "Clean up the project."
 run         = "rm -rf node_modules/"

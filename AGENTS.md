@@ -67,6 +67,7 @@ A task is NOT complete until all checks pass.
 
 | Goal | Command | Notes |
 | :--- | :--- | :--- |
+| **Apply Dotfiles** | `mise run chezmoi:apply` | Prompts only on conflicts |
 | **Run Everything** | `mise run all` | **Required** Runs linters and tests |
 | **Run Pre-commit** | `pre-commit run --all-files` | Alt: `mise run all` |
 | **Run Tests** | `mise run test` | Runs `shellspec` tests in `spec/` |
